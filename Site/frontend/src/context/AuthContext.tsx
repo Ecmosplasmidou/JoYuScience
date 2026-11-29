@@ -37,6 +37,7 @@ export type ApprovalStatus = "approved" | "pending" | "rejected";
 export interface UserProfile {
   uid: string;
   role: AccountRole;
+  roles: AccountRole[];
   fullName: string;
   email: string;
   phone: string;
@@ -49,6 +50,9 @@ interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  isAdmin: boolean;
+  isEntreprise: boolean;
+  isParticulier: boolean;
   login: (email: string, password: string) => Promise<AccountRole>;
   loginEntreprise: (data: {
     email: string;
@@ -77,6 +81,10 @@ interface AuthContextType {
   unsubscribeAccount: (passwordForReauth?: string) => Promise<void>;
 }
 
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "admin@admin.com")
+  .trim()
+  .toLowerCase();
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function normalizeSiret(raw: string): string {
@@ -87,10 +95,101 @@ export function isValidSiretFormat(raw: string): boolean {
   return /^\d{14}$/.test(normalizeSiret(raw));
 }
 
+function resolveRoleAndRoles(
+  rawRole: unknown,
+  email: string
+): { role: AccountRole; roles: AccountRole[] } {
+  const isAdminAccount =
+    email.trim().toLowerCase() === ADMIN_EMAIL || rawRole === "admin";
+
+  if (isAdminAccount) {
+    return {
+      role: "admin",
+      roles: ["admin", "entreprise", "particulier"],
+    };
+  }
+
+  if (rawRole === "entreprise") {
+    return {
+      role: "entreprise",
+      roles: ["entreprise"],
+    };
+  }
+
+  return {
+    role: "particulier",
+    roles: ["particulier"],
+  };
+}
+
+function buildUserProfile(
+  firebaseUser: User,
+  data?: Record<string, any>
+): UserProfile {
+  const email = (data?.email || firebaseUser.email || "").trim();
+  const { role, roles } = resolveRoleAndRoles(data?.role, email);
+
+  return {
+    uid: firebaseUser.uid,
+    role,
+    roles,
+    fullName:
+      data?.fullName ||
+      firebaseUser.displayName ||
+      (role === "admin" ? "Administrateur" : ""),
+    email,
+    phone: data?.phone || firebaseUser.phoneNumber || "",
+    companyName: data?.companyName || "",
+    siret: data?.siret || "",
+    approvalStatus:
+      role === "admin"
+        ? "approved"
+        : (data?.approvalStatus as ApprovalStatus) || "approved",
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const syncAdminRolesInDb = async (
+    firebaseUser: User,
+    existingData?: Record<string, any>
+  ) => {
+    const email = (firebaseUser.email || "").trim().toLowerCase();
+    const isAdminAccount =
+      email === ADMIN_EMAIL || existingData?.role === "admin";
+
+    if (!isAdminAccount) return;
+
+    const alreadySynced =
+      existingData?.role === "admin" &&
+      Array.isArray(existingData?.roles) &&
+      existingData.roles.includes("admin") &&
+      existingData.roles.includes("entreprise") &&
+      existingData.roles.includes("particulier");
+
+    if (!alreadySynced) {
+      await setDoc(
+        doc(db, "users", firebaseUser.uid),
+        {
+          uid: firebaseUser.uid,
+          role: "admin",
+          roles: ["admin", "entreprise", "particulier"],
+          fullName:
+            existingData?.fullName ||
+            firebaseUser.displayName ||
+            "Administrateur",
+          email: existingData?.email || firebaseUser.email || ADMIN_EMAIL,
+          phone: existingData?.phone || firebaseUser.phoneNumber || "",
+          approvalStatus: "approved",
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+  };
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -98,37 +197,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (firebaseUser) {
         try {
           const snap = await getDoc(doc(db, "users", firebaseUser.uid));
-          if (snap.exists()) {
-            const data = snap.data();
-            setProfile({
-              uid: firebaseUser.uid,
-              role: (data.role as AccountRole) || "particulier",
-              fullName: data.fullName || firebaseUser.displayName || "",
-              email: data.email || firebaseUser.email || "",
-              phone: data.phone || "",
-              companyName: data.companyName || "",
-              siret: data.siret || "",
-              approvalStatus: (data.approvalStatus as ApprovalStatus) || "approved",
-            });
-          } else {
-            setProfile({
-              uid: firebaseUser.uid,
-              role: "particulier",
-              fullName: firebaseUser.displayName || "",
-              email: firebaseUser.email || "",
-              phone: firebaseUser.phoneNumber || "",
-              approvalStatus: "approved",
-            });
-          }
+          const data = snap.exists()
+            ? (snap.data() as Record<string, any>)
+            : undefined;
+          await syncAdminRolesInDb(firebaseUser, data);
+          setProfile(buildUserProfile(firebaseUser, data));
         } catch {
-          setProfile({
-            uid: firebaseUser.uid,
-            role: "particulier",
-            fullName: firebaseUser.displayName || "",
-            email: firebaseUser.email || "",
-            phone: firebaseUser.phoneNumber || "",
-            approvalStatus: "approved",
-          });
+          setProfile(buildUserProfile(firebaseUser));
         }
       } else {
         setProfile(null);
@@ -142,22 +217,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (email: string, password: string): Promise<AccountRole> => {
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
     const snap = await getDoc(doc(db, "users", cred.user.uid));
-    if (snap.exists()) {
-      const data = snap.data();
-      const role = (data.role as AccountRole) || "particulier";
-      setProfile({
-        uid: cred.user.uid,
-        role,
-        fullName: data.fullName || cred.user.displayName || "",
-        email: data.email || cred.user.email || "",
-        phone: data.phone || "",
-        companyName: data.companyName || "",
-        siret: data.siret || "",
-        approvalStatus: (data.approvalStatus as ApprovalStatus) || "approved",
-      });
-      return role;
-    }
-    return "particulier";
+    const data = snap.exists() ? (snap.data() as Record<string, any>) : undefined;
+
+    await syncAdminRolesInDb(cred.user, data);
+    const resolvedProfile = buildUserProfile(cred.user, data);
+    setProfile(resolvedProfile);
+    return resolvedProfile.role;
   };
 
   const loginEntreprise = async ({
@@ -169,46 +234,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }): Promise<AccountRole> => {
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
     const snap = await getDoc(doc(db, "users", cred.user.uid));
+    const data = snap.exists() ? (snap.data() as Record<string, any>) : undefined;
 
-    if (!snap.exists()) {
+    const resolvedProfile = buildUserProfile(cred.user, data);
+
+    if (!snap.exists() && resolvedProfile.role !== "admin") {
       await signOut(auth);
       throw new Error("Aucun profil entreprise trouvé pour ce compte.");
     }
 
-    const data = snap.data();
-    const role = (data.role as AccountRole) || "particulier";
-
-    if (role !== "entreprise" && role !== "admin") {
+    if (
+      resolvedProfile.role !== "entreprise" &&
+      resolvedProfile.role !== "admin"
+    ) {
       await signOut(auth);
       throw new Error("Ce compte est enregistré en tant que Particulier.");
     }
 
-    if (data.approvalStatus === "pending") {
+    if (
+      resolvedProfile.role !== "admin" &&
+      data?.approvalStatus === "pending"
+    ) {
       await signOut(auth);
       throw new Error(
         "Votre inscription entreprise sans SIRET est en cours de validation par l’administrateur."
       );
     }
 
-    if (data.approvalStatus === "rejected") {
+    if (
+      resolvedProfile.role !== "admin" &&
+      data?.approvalStatus === "rejected"
+    ) {
       await signOut(auth);
       throw new Error(
         "Votre demande d’inscription entreprise n’a pas été approuvée par l’administrateur."
       );
     }
 
-    setProfile({
-      uid: cred.user.uid,
-      role,
-      fullName: data.fullName || cred.user.displayName || "",
-      email: data.email || cred.user.email || "",
-      phone: data.phone || "",
-      companyName: data.companyName || "",
-      siret: data.siret || "",
-      approvalStatus: (data.approvalStatus as ApprovalStatus) || "approved",
-    });
-
-    return role;
+    await syncAdminRolesInDb(cred.user, data);
+    setProfile(resolvedProfile);
+    return resolvedProfile.role;
   };
 
   const loginWithGoogle = async (): Promise<{ needsPhone: boolean }> => {
@@ -220,28 +285,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const snap = await getDoc(userRef);
 
     if (snap.exists() && snap.data().phone) {
-      const data = snap.data();
-      setProfile({
-        uid: firebaseUser.uid,
-        role: (data.role as AccountRole) || "particulier",
-        fullName: data.fullName || firebaseUser.displayName || "",
-        email: data.email || firebaseUser.email || "",
-        phone: data.phone,
-        companyName: data.companyName || "",
-        siret: data.siret || "",
-        approvalStatus: (data.approvalStatus as ApprovalStatus) || "approved",
-      });
+      const data = snap.data() as Record<string, any>;
+      await syncAdminRolesInDb(firebaseUser, data);
+      const resolvedProfile = buildUserProfile(firebaseUser, data);
+      setProfile(resolvedProfile);
       return { needsPhone: false };
     }
 
-    const initialProfile: UserProfile = {
-      uid: firebaseUser.uid,
-      role: "particulier",
-      fullName: firebaseUser.displayName || "",
-      email: firebaseUser.email || "",
-      phone: firebaseUser.phoneNumber || "",
-      approvalStatus: "approved",
-    };
+    const initialProfile = buildUserProfile(
+      firebaseUser,
+      snap.exists() ? (snap.data() as Record<string, any>) : undefined
+    );
 
     await setDoc(
       userRef,
@@ -275,9 +329,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await updateProfile(currentUser, { displayName: updatedName });
     }
 
+    const { role, roles } = resolveRoleAndRoles(
+      profile?.role,
+      currentUser.email || ""
+    );
+
     const updatedProfile: UserProfile = {
       uid: currentUser.uid,
-      role: profile?.role || "particulier",
+      role,
+      roles,
       fullName: updatedName,
       email: currentUser.email || "",
       phone: cleanPhone,
@@ -319,9 +379,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
     await updateProfile(cred.user, { displayName: fullName.trim() });
 
+    const { role, roles } = resolveRoleAndRoles("particulier", email.trim());
+
     const newProfile: UserProfile = {
       uid: cred.user.uid,
-      role: "particulier",
+      role,
+      roles,
       fullName: fullName.trim(),
       email: email.trim(),
       phone: cleanPhone,
@@ -378,11 +441,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
     await updateProfile(cred.user, { displayName: fullName.trim() });
 
-    const status: ApprovalStatus = hasNoSiretYet ? "pending" : "approved";
+    const { role, roles } = resolveRoleAndRoles("entreprise", email.trim());
+    const status: ApprovalStatus =
+      role === "admin" ? "approved" : hasNoSiretYet ? "pending" : "approved";
 
     const newProfile: UserProfile = {
       uid: cred.user.uid,
-      role: "entreprise",
+      role,
+      roles,
       fullName: fullName.trim(),
       email: email.trim(),
       phone: cleanPhone,
@@ -397,7 +463,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       createdAt: serverTimestamp(),
     });
 
-    if (hasNoSiretYet) {
+    if (hasNoSiretYet && role !== "admin") {
       await addDoc(collection(db, "admin_requests"), {
         userId: cred.user.uid,
         fullName: fullName.trim(),
@@ -449,12 +515,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null);
   };
 
+  const isAdmin =
+    profile?.role === "admin" ||
+    (Boolean(user?.email) && user!.email!.trim().toLowerCase() === ADMIN_EMAIL);
+  const isEntreprise = isAdmin || profile?.role === "entreprise";
+  const isParticulier = isAdmin || profile?.role === "particulier";
+
   return (
     <AuthContext.Provider
       value={{
         user,
         profile,
         loading,
+        isAdmin,
+        isEntreprise,
+        isParticulier,
         login,
         loginEntreprise,
         loginWithGoogle,
