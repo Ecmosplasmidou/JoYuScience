@@ -35,7 +35,7 @@ import { auth, db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { CATALOG_SECTIONS } from "../data/catalog";
 
-const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "admin@admin.com")
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL)
   .trim()
   .toLowerCase();
 
