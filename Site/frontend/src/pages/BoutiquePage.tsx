@@ -84,9 +84,9 @@ function mapDocToCatalogItem(docId: string, data: Record<string, any>): CatalogI
   const numericPrice =
     typeof data.price === "number"
       ? data.price
-      : parsePriceNumber(String(data.priceDisplay || data.price || "0"));
+      : parsePriceNumber(String(data.priceDisplay ?? data.price ?? "0"));
   const priceDisplay =
-    String(data.priceDisplay || "").trim() ||
+    String(data.priceDisplay ?? "").trim() ||
     (numericPrice > 0 ? `${numericPrice.toLocaleString("fr-FR")} €` : "Sur devis");
 
   const requiresAccount =
@@ -102,18 +102,18 @@ function mapDocToCatalogItem(docId: string, data: Record<string, any>): CatalogI
       : "row";
 
   return {
-    id: String(data.id || docId),
-    title: String(data.title || docId),
+    id: String(data.id ?? docId),
+    title: String(data.title ?? docId),
     highlightGold: data.highlightGold ? String(data.highlightGold) : undefined,
-    tag: String(data.tag || ""),
-    duration: String(data.duration || ""),
-    description: String(data.description || ""),
+    tag: String(data.tag ?? ""),
+    duration: String(data.duration ?? ""),
+    description: String(data.description ?? ""),
     price: priceDisplay,
-    priceNote: String(data.priceNote || ""),
+    priceNote: String(data.priceNote ?? ""),
     ctaLabel: String(
-      data.ctaLabel || (universe === "entreprises" ? "Demander un devis" : "Réserver")
+      data.ctaLabel ?? (universe === "entreprises" ? "Demander un devis" : "Réserver")
     ),
-    image: String(data.image || ""),
+    image: String(data.image ?? ""),
     universe,
     categories,
     layout,
@@ -148,15 +148,16 @@ function buildSectionsFromDbDocs(
 
   for (const { id, data } of docs) {
     const item = mapDocToCatalogItem(id, data);
-    const secNum = String(data.sectionNumber || (item.categories.includes("ibooks") ? "01" : "02"));
+    const secNum = String(data.sectionNumber ?? (item.categories.includes("ibooks") ? "01" : "02"));
 
     if (!sectionMap.has(secNum)) {
       sectionMap.set(secNum, {
         number: secNum,
         eyebrow: data.eyebrow ? String(data.eyebrow) : undefined,
-        title: String(data.sectionTitle || `Section ${secNum}`),
-        subtitle: String(data.sectionSubtitle || ""),
+        title: String(data.sectionTitle ?? `Section ${secNum}`),
+        subtitle: String(data.sectionSubtitle ?? ""),
         universe: item.universe === "entreprises" ? "entreprises" : "particuliers",
+        categories: item.categories,
         items: [],
       });
     }
@@ -413,25 +414,29 @@ export function BoutiquePage() {
                       ? FILTER_LABELS[activeFilter]
                       : "Par thématique"}
                   </span>
-                  <ChevronDown className={`w-4 h-4 transition-transform ${desktopMenuOpen ? "rotate-180" : ""}`} />
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${desktopMenuOpen ? "rotate-180" : ""}`}
+                  />
                 </button>
 
                 {desktopMenuOpen && (
                   <div className="absolute right-0 top-[calc(100%+10px)] min-w-[260px] bg-white border border-[#dfd9ca] border-t-2 border-t-[#b89961] rounded-2xl shadow-xl p-2 flex flex-col gap-1 z-40">
-                    {(["ibooks", "retraites", "coaching", "ateliers"] as ExtendedFilterKey[]).map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => selectFilter(key)}
-                        className={`text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                          activeFilter === key
-                            ? "bg-[#0f4a38] text-white"
-                            : "text-[#141f1b] hover:bg-[#f7f4ec] hover:text-[#0f4a38]"
-                        }`}
-                      >
-                        {FILTER_LABELS[key]}
-                      </button>
-                    ))}
+                    {(["ibooks", "retraites", "coaching", "ateliers"] as ExtendedFilterKey[]).map(
+                      (key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => selectFilter(key)}
+                          className={`text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                            activeFilter === key
+                              ? "bg-[#0f4a38] text-white"
+                              : "text-[#141f1b] hover:bg-[#f7f4ec] hover:text-[#0f4a38]"
+                          }`}
+                        >
+                          {FILTER_LABELS[key]}
+                        </button>
+                      )
+                    )}
                   </div>
                 )}
               </div>
@@ -447,11 +452,17 @@ export function BoutiquePage() {
                 <span className="inline-flex items-center gap-2 text-[#0f4a38]">
                   <SlidersHorizontal className="w-4 h-4" />
                   <span className="text-[#52605b] font-semibold">Filtrer :</span>
-                  <strong className={activeFilter === "entreprises" ? "text-[#452e57]" : "text-[#0f4a38]"}>
+                  <strong
+                    className={
+                      activeFilter === "entreprises" ? "text-[#452e57]" : "text-[#0f4a38]"
+                    }
+                  >
                     {FILTER_LABELS[activeFilter]}
                   </strong>
                 </span>
-                <ChevronDown className={`w-4 h-4 transition-transform ${mobileMenuOpen ? "rotate-180" : ""}`} />
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform ${mobileMenuOpen ? "rotate-180" : ""}`}
+                />
               </button>
 
               {mobileMenuOpen && (
@@ -486,18 +497,20 @@ export function BoutiquePage() {
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#9e7d43] px-3 pt-2 pb-1">
                     Par thématique
                   </div>
-                  {(["ibooks", "retraites", "coaching", "ateliers"] as ExtendedFilterKey[]).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => selectFilter(key)}
-                      className={`text-left px-3 py-2.5 rounded-lg text-sm font-semibold cursor-pointer ${
-                        activeFilter === key ? "bg-[#0f4a38] text-white" : "text-[#141f1b]"
-                      }`}
-                    >
-                      {FILTER_LABELS[key]}
-                    </button>
-                  ))}
+                  {(["ibooks", "retraites", "coaching", "ateliers"] as ExtendedFilterKey[]).map(
+                    (key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => selectFilter(key)}
+                        className={`text-left px-3 py-2.5 rounded-lg text-sm font-semibold cursor-pointer ${
+                          activeFilter === key ? "bg-[#0f4a38] text-white" : "text-[#141f1b]"
+                        }`}
+                      >
+                        {FILTER_LABELS[key]}
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </div>
@@ -553,7 +566,11 @@ export function BoutiquePage() {
                           />
                         ))}
                         {rows.length > 0 && (
-                          <div className={`grid grid-cols-1 ${rows.length === 1 ? "" : "lg:grid-cols-2"} gap-6`}>
+                          <div
+                            className={`grid grid-cols-1 ${
+                              rows.length === 1 ? "" : "lg:grid-cols-2"
+                            } gap-6`}
+                          >
                             {rows.map((item) => (
                               <EditorialCard
                                 key={item.id}
@@ -636,13 +653,16 @@ export function BoutiquePage() {
                                 >
                                   {section.highlightGold && !section.title ? (
                                     <>
-                                      <span className="text-[#9e7d43]">{section.highlightGold}</span> &amp; Détox
+                                      <span className="text-[#9e7d43]">{section.highlightGold}</span>{" "}
+                                      &amp; Détox
                                     </>
                                   ) : (
                                     section.title
                                   )}
                                 </h3>
-                                <p className="text-xs sm:text-sm text-[#2f3b37] mt-0.5">{section.subtitle}</p>
+                                <p className="text-xs sm:text-sm text-[#2f3b37] mt-0.5">
+                                  {section.subtitle}
+                                </p>
                               </div>
                             </div>
 
@@ -687,7 +707,11 @@ export function BoutiquePage() {
                           )}
 
                           {rows.length > 0 && (
-                            <div className={`grid grid-cols-1 ${rows.length === 1 ? "" : "lg:grid-cols-2"} gap-6`}>
+                            <div
+                              className={`grid grid-cols-1 ${
+                                rows.length === 1 ? "" : "lg:grid-cols-2"
+                              } gap-6`}
+                            >
                               {rows.map((item) => (
                                 <EditorialCard
                                   key={item.id}
@@ -727,7 +751,9 @@ function BadgePill({ badge }: { badge: NonNullable<CatalogItem["badge"]> }) {
       : "bg-[#e5cf9e] text-[#141f1b] border border-[#b89961]";
 
   return (
-    <span className={`inline-flex items-center text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shrink-0 ${styles}`}>
+    <span
+      className={`inline-flex items-center text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shrink-0 ${styles}`}
+    >
       {badge.text}
     </span>
   );
@@ -917,7 +943,6 @@ function EditorialCard({
           : "sm:grid-cols-[240px_1fr] lg:grid-cols-[270px_1fr]"
       } items-stretch`}
     >
-      {/* Image collée bord à bord sur toute la hauteur à gauche */}
       <div className="relative w-full h-[200px] sm:h-auto sm:min-h-[215px] overflow-hidden bg-[#f7f4ec]">
         <img
           src={item.image}
@@ -931,7 +956,6 @@ function EditorialCard({
         />
       </div>
 
-      {/* Contenu éditorial structuré à droite */}
       <div className="p-5 sm:p-6 flex flex-col justify-between min-w-0">
         <div>
           <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">

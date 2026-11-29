@@ -35,7 +35,9 @@ import { auth, db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { CATALOG_SECTIONS } from "../data/catalog";
 
-const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL;
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "admin@admin.com")
+  .trim()
+  .toLowerCase();
 
 const AVAILABLE_CATEGORIES: Array<{
   value: string;
@@ -95,10 +97,11 @@ interface CatalogProductDoc {
   universe: string;
 }
 
-function toMillis(ts: any): number {
-  if (!ts) return 0;
-  if (typeof ts.toMillis === "function") return ts.toMillis();
-  if (ts.seconds) return ts.seconds * 1000;
+function toMillis(ts: unknown): number {
+  if (!ts || typeof ts !== "object") return 0;
+  const obj = ts as { toMillis?: () => number; seconds?: number };
+  if (typeof obj.toMillis === "function") return obj.toMillis();
+  if (typeof obj.seconds === "number") return obj.seconds * 1000;
   return 0;
 }
 
@@ -142,7 +145,7 @@ export function AdminPage() {
   const catalogFormRef = useRef<HTMLFormElement | null>(null);
   const prodTitleInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Connexion admin (uniquement admin@admin.com)
+  // Connexion admin
   const [adminEmailInput, setAdminEmailInput] = useState(ADMIN_EMAIL);
   const [adminPasswordInput, setAdminPasswordInput] = useState("");
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
@@ -205,55 +208,70 @@ export function AdminPage() {
     if (!isAuthorizedAdmin) return;
 
     const unsubReq = onSnapshot(collection(db, "admin_requests"), (snap) => {
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const items: Array<Record<string, any>> = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Record<string, any>),
+      }));
       items.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
       setRequests(items);
     });
 
     const unsubBook = onSnapshot(collection(db, "bookings"), (snap) => {
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const items: Array<Record<string, any>> = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Record<string, any>),
+      }));
       items.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
       setBookings(items);
     });
 
     const unsubPurch = onSnapshot(collection(db, "purchases"), (snap) => {
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const items: Array<Record<string, any>> = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Record<string, any>),
+      }));
       items.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
       setPurchases(items);
     });
 
     const unsubQuotes = onSnapshot(collection(db, "b2b_quotes"), (snap) => {
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const items: Array<Record<string, any>> = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Record<string, any>),
+      }));
       items.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
       setQuotes(items);
     });
 
     const unsubUsers = onSnapshot(collection(db, "users"), (snap) => {
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const items: Array<Record<string, any>> = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Record<string, any>),
+      }));
       items.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
       setUsersList(items);
     });
 
     const unsubProducts = onSnapshot(collection(db, "products"), (snap) => {
       const items: CatalogProductDoc[] = snap.docs.map((d) => {
-        const data = d.data();
+        const data = d.data() as Record<string, any>;
         const priceNum =
-          typeof data.price === "number" ? data.price : parsePriceInt(String(data.price || "0"));
+          typeof data.price === "number" ? data.price : parsePriceInt(String(data.price ?? "0"));
         return {
-          id: String(data.id || d.id),
-          title: String(data.title || d.id),
+          id: String(data.id ?? d.id),
+          title: String(data.title ?? d.id),
           categories: Array.isArray(data.categories) ? data.categories.map(String) : [],
-          description: String(data.description || ""),
-          duration: String(data.duration || ""),
-          image: String(data.image || ""),
+          description: String(data.description ?? ""),
+          duration: String(data.duration ?? ""),
+          image: String(data.image ?? ""),
           price: priceNum,
-          priceDisplay: String(data.priceDisplay || `${priceNum} €`),
-          priceNote: String(data.priceNote || ""),
+          priceDisplay: String(data.priceDisplay ?? `${priceNum} €`),
+          priceNote: String(data.priceNote ?? ""),
           requiresAccount: Boolean(data.requiresAccount),
-          sectionNumber: String(data.sectionNumber || ""),
-          sectionTitle: String(data.sectionTitle || ""),
-          tag: String(data.tag || ""),
-          universe: String(data.universe || "particuliers"),
+          sectionNumber: String(data.sectionNumber ?? ""),
+          sectionTitle: String(data.sectionTitle ?? ""),
+          tag: String(data.tag ?? ""),
+          universe: String(data.universe ?? "particuliers"),
         };
       });
       setCatalogProducts(items);
@@ -369,7 +387,7 @@ export function AdminPage() {
     setAdminLoggingIn(true);
     try {
       if (adminEmailInput.trim().toLowerCase() !== ADMIN_EMAIL) {
-        throw new Error("Accès réservé exclusivement au géstionnaire.");
+        throw new Error("Accès réservé exclusivement au gestionnaire.");
       }
       await signInWithEmailAndPassword(auth, ADMIN_EMAIL, adminPasswordInput);
     } catch (err: any) {

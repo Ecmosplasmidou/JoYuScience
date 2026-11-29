@@ -14,7 +14,7 @@ import {
 import { VennDiagramSvg } from "../components/sections/VennDiagramSvg";
 import { BookingWidget } from "../components/sections/BookingWidget";
 import { useAuth } from "../context/AuthContext";
-import { Building2, Lock, ArrowRight } from "lucide-react";
+import { Lock, ArrowRight } from "lucide-react";
 
 const B2B_SOLUTIONS = [
   {
