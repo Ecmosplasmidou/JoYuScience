@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { ChevronDown, Menu, User, Building2, LogOut, LayoutDashboard } from "lucide-react";
+import {
+  ChevronDown,
+  Menu,
+  User,
+  Building2,
+  LogOut,
+  LayoutDashboard,
+  ShieldCheck,
+} from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "../ui/sheet";
 import { useAuth } from "../../context/AuthContext";
 import { useCart } from "../../context/CartContext";
@@ -11,7 +19,7 @@ export function Header() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  const { user, profile, logout } = useAuth();
+  const { user, profile, isAdmin, isEntreprise, logout } = useAuth();
   const { totalCount } = useCart();
   const navigate = useNavigate();
 
@@ -46,14 +54,16 @@ export function Header() {
         : "text-[#141f1b] hover:text-[#452e57] hover:bg-[#f7f4ec]"
     }`;
 
-  const isEntrepriseAccount = profile?.role === "entreprise" || profile?.role === "admin";
-  const displayName =
-    isEntrepriseAccount && profile?.companyName
-      ? profile.companyName
-      : profile?.fullName
-      ? profile.fullName.split(" ")[0]
-      : "Mon espace";
-    const isParticulierAccount = Boolean(user) && profile?.role === "particulier";
+  const isOnlyEntreprise = isEntreprise && !isAdmin;
+  const isParticulierOnly = Boolean(user) && profile?.role === "particulier";
+
+  const displayName = isAdmin
+    ? "Admin"
+    : isOnlyEntreprise && profile?.companyName
+    ? profile.companyName
+    : profile?.fullName
+    ? profile.fullName.split(" ")[0]
+    : "Mon espace";
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-[#dfd9ca]">
@@ -84,7 +94,7 @@ export function Header() {
                 Particuliers
               </NavLink>
             </li>
-            {!isParticulierAccount && (
+            {!isParticulierOnly && (
               <li>
                 <NavLink to="/entreprises" className={entrepriseLinkClass}>
                   Entreprises
@@ -118,12 +128,16 @@ export function Header() {
                 onClick={() => setUserMenuOpen((prev) => !prev)}
                 aria-expanded={userMenuOpen}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs lg:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  isEntrepriseAccount
+                  isAdmin
+                    ? "border-[#b89961] bg-[#0f4a38] text-white hover:bg-[#093124] shadow-xs"
+                    : isOnlyEntreprise
                     ? "border-[#452e57] bg-[#fbf9fc] text-[#452e57] hover:bg-[#f3edf7]"
                     : "border-[#dfd9ca] bg-[#fbf9f4] text-[#0f4a38] hover:border-[#b89961] hover:bg-white"
                 }`}
               >
-                {isEntrepriseAccount ? (
+                {isAdmin ? (
+                  <ShieldCheck className="w-4 h-4 text-[#e5cf9e] shrink-0" />
+                ) : isOnlyEntreprise ? (
                   <Building2 className="w-4 h-4 shrink-0" />
                 ) : (
                   <User className="w-4 h-4 text-[#9e7d43] shrink-0" />
@@ -137,33 +151,51 @@ export function Header() {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 top-[calc(100%+10px)] min-w-[220px] bg-white border border-[#dfd9ca] border-t-2 border-t-[#b89961] rounded-2xl shadow-xl p-1.5 z-50">
+                <div className="absolute right-0 top-[calc(100%+10px)] min-w-[245px] bg-white border border-[#dfd9ca] border-t-2 border-t-[#b89961] rounded-2xl shadow-xl p-1.5 z-50">
                   <div className="px-3.5 py-2 border-b border-[#dfd9ca]/70 mb-1">
-                    <span className="block text-xs font-bold text-[#141f1b] truncate">
-                      {profile?.fullName || displayName}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="block text-xs font-bold text-[#141f1b] truncate">
+                        {profile?.fullName || displayName}
+                      </span>
+                      {isAdmin && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#e5cf9e]/50 text-[#0f4a38] border border-[#b89961]">
+                          Admin
+                        </span>
+                      )}
+                    </div>
                     <span className="block text-[11px] text-[#52605b] truncate">
                       {user.email}
                     </span>
                   </div>
 
+                  {isAdmin && (
+                    <Link
+                      to="/admin"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-[#0f4a38] bg-[#fbf9f4] hover:bg-[#f2ece0] border border-[#b89961]/50 mb-1 transition-colors"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[#9e7d43] shrink-0" />
+                      <span>Administration</span>
+                    </Link>
+                  )}
+
                   <Link
                     to="/mon-espace"
                     onClick={() => setUserMenuOpen(false)}
                     className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
-                      isEntrepriseAccount
+                      isOnlyEntreprise
                         ? "text-[#452e57] hover:bg-[#f3edf7]"
                         : "text-[#0f4a38] hover:bg-[#f7f4ec]"
                     }`}
                   >
                     <LayoutDashboard className="w-4 h-4 shrink-0" />
-                    <span>{isEntrepriseAccount ? "Mon espace entreprise" : "Mon espace"}</span>
+                    <span>{isOnlyEntreprise ? "Mon espace entreprise" : "Mon espace"}</span>
                   </Link>
 
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-left mt-0.5"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
                     <span>Se déconnecter</span>
@@ -204,12 +236,16 @@ export function Header() {
               onClick={() => setMobileOpen(true)}
               aria-label="Ouvrir mon compte"
               className={`h-10 px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
-                isEntrepriseAccount
+                isAdmin
+                  ? "border-[#b89961] bg-[#0f4a38] text-white"
+                  : isOnlyEntreprise
                   ? "border-[#452e57] bg-[#fbf9fc] text-[#452e57]"
                   : "border-[#dfd9ca] bg-[#fbf9f4] text-[#0f4a38]"
               }`}
             >
-              {isEntrepriseAccount ? (
+              {isAdmin ? (
+                <ShieldCheck className="w-4 h-4 text-[#e5cf9e] shrink-0" />
+              ) : isOnlyEntreprise ? (
                 <Building2 className="w-4 h-4 text-[#452e57] shrink-0" />
               ) : (
                 <User className="w-4 h-4 text-[#9e7d43] shrink-0" />
@@ -257,7 +293,7 @@ export function Header() {
                     Particuliers
                   </NavLink>
                 </li>
-                {!isParticulierAccount && (
+                {!isParticulierOnly && (
                   <li>
                     <NavLink to="/entreprises" onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm text-[#452e57] hover:bg-[#f7f4ec]">
                       Entreprises
@@ -293,15 +329,30 @@ export function Header() {
                       </span>
                     </div>
 
+                    {isAdmin && (
+                      <Link
+                        to="/admin"
+                        onClick={() => setMobileOpen(false)}
+                        className="w-full inline-flex items-center justify-center gap-2 bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-sm py-3 px-5 rounded-full border border-[#b89961]"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-[#e5cf9e]" />
+                        Administration
+                      </Link>
+                    )}
+
                     <Link
                       to="/mon-espace"
                       onClick={() => setMobileOpen(false)}
-                      className={`w-full inline-flex items-center justify-center gap-2 text-white font-bold text-sm py-3 px-5 rounded-full border border-[#b89961] ${
-                        isEntrepriseAccount ? "bg-[#452e57]" : "bg-[#0f4a38]"
+                      className={`w-full inline-flex items-center justify-center gap-2 font-bold text-sm py-3 px-5 rounded-full border ${
+                        isAdmin
+                          ? "bg-[#fbf9f4] text-[#0f4a38] border-[#b89961]"
+                          : isOnlyEntreprise
+                          ? "bg-[#452e57] text-white border-[#b89961]"
+                          : "bg-[#0f4a38] text-white border-[#b89961]"
                       }`}
                     >
-                      <LayoutDashboard className="w-4 h-4 text-[#e5cf9e]" />
-                      {isEntrepriseAccount ? "Mon espace entreprise" : "Mon espace"}
+                      <LayoutDashboard className="w-4 h-4 text-[#9e7d43]" />
+                      {isOnlyEntreprise ? "Mon espace entreprise" : "Mon espace"}
                     </Link>
 
                     <button
