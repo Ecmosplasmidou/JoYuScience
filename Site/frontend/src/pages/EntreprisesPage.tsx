@@ -1,191 +1,331 @@
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  Brain,
-  Layers,
-  TrendingUp,
-  GraduationCap,
-  Users,
-  UserCheck,
-  Leaf,
-  Mic,
-  Target,
-  Share2,
-} from "lucide-react";
 import { VennDiagramSvg } from "../components/sections/VennDiagramSvg";
-import { BookingWidget } from "../components/sections/BookingWidget";
 import { useAuth } from "../context/AuthContext";
-import { Lock, ArrowRight } from "lucide-react";
+import {
+  getProductDetailUrl,
+  isEntrepriseCatalogItem,
+  useCatalogProducts,
+} from "../lib/useCatalogProducts";
 
-const B2B_SOLUTIONS = [
-  {
-    title: "Formations en entreprise",
-    desc: "Leadership, communication et management 3.0",
-    img: "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=600&q=80",
-    Icon: GraduationCap,
-  },
-  {
-    title: "Team Building",
-    desc: "Cohésion, confiance et intelligence collective",
-    img: "https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=600&q=80",
-    Icon: Users,
-  },
-  {
-    title: "Accompagnements sur mesure",
-    desc: "Dirigeants, managers et RH : parcours personnalisés",
-    img: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=600&q=80",
-    Icon: UserCheck,
-  },
-  {
-    title: "Gestion du stress & performance",
-    desc: "Maîtrise du stress, gestion de soi et performance durable",
-    img: "https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=600&q=80",
-    Icon: Leaf,
-  },
-  {
-    title: "Séminaires JoYu Science",
-    desc: "Leadership, performance et cohésion humaine",
-    img: "https://images.unsplash.com/photo-1515187029135-18ee286d815b?auto=format&fit=crop&w=600&q=80",
-    Icon: Mic,
-  },
+type B2BCategoryFilter = "all" | "coaching" | "retraites" | "ateliers";
+
+const B2B_FILTER_PILLS: Array<{ key: B2BCategoryFilter; label: string }> = [
+  { key: "all", label: "Tous les programmes" },
+  { key: "coaching", label: "Formations & Coaching dirigeant" },
+  { key: "retraites", label: "Team Building & Séminaires" },
+  { key: "ateliers", label: "Ateliers & Conférences" },
 ];
 
 const RESULTS_PILLARS = [
   {
+    num: "01",
     kpi: "Motivation & Sens",
     title: "Engagement renforcé",
-    desc: "Mobilisation durable des collaborateurs autour d’une vision claire et réduction significative du désengagement.",
-    Icon: Target,
+    desc: "Mobilisation durable des collaborateurs autour d’une vision partagée et réduction sensible du désengagement.",
   },
   {
+    num: "02",
     kpi: "Communication 3.0",
     title: "Cohésion d’équipe",
-    desc: "Apaisement des tensions relationnelles, écoute active et fluidité de coopération inter-services.",
-    Icon: Users,
+    desc: "Apaisement des tensions relationnelles, écoute active et coopération fluide entre les services.",
   },
   {
+    num: "03",
     kpi: "Prévention RPS & QVT",
-    title: "Bien-être & équilibre",
+    title: "Équilibre & sérénité",
     desc: "Régulation de la surcharge mentale, prévention de l’épuisement et amélioration durable du climat interne.",
-    Icon: Leaf,
   },
   {
+    num: "04",
     kpi: "Fidélisation & Impact",
     title: "Performance durable",
-    desc: "Prise de décision lucide sous pression, baisse du turnover et efficacité collective pérenne.",
-    Icon: TrendingUp,
+    desc: "Prise de décision lucide sous pression, fidélisation des talents et efficacité collective pérenne.",
   },
   {
+    num: "05",
     kpi: "Management 3.0",
-    title: "Agilité & innovation",
-    desc: "Autonomie responsabilisante des managers et capacité d’adaptation sereine face aux transformations.",
-    Icon: Share2,
+    title: "Agilité managériale",
+    desc: "Autonomie responsabilisante des managers et accompagnement serein des transformations.",
     wideDesktop: true,
   },
 ];
 
 export function EntreprisesPage() {
-    const { user, profile, loading } = useAuth();
-    const isParticulierConnected = !loading && Boolean(user) && profile?.role === "particulier";
-    const reservationTarget = user
-    ? "/reservation?offer=Rendez-vous%20diagnostic%20Entreprise"
-    : "/connexion?redirect=%2Freservation%3Foffer%3DRendez-vous%2520diagnostic%2520Entreprise";
-    if (isParticulierConnected) {
-        return (
-        <div className="min-h-[calc(100svh-84px)] bg-gradient-to-br from-[#fbf9f4] via-[#f5f0e4] to-white py-20 px-5 flex items-center justify-center">
-            <div className="max-w-[560px] w-full bg-white border-2 border-[#b89961] rounded-[26px] p-8 sm:p-10 text-center shadow-md space-y-5">
-            <span className="w-14 h-14 rounded-2xl bg-[#452e57]/10 text-[#452e57] inline-flex items-center justify-center mx-auto">
-                <Lock className="w-7 h-7" />
-            </span>
+  const { user, profile, loading } = useAuth();
+  const { allItems, loading: loadingProducts } = useCatalogProducts();
+  const [b2bFilter, setB2bFilter] = useState<B2BCategoryFilter>("all");
 
-            <div>
-                <span className="block text-xs font-bold tracking-[0.18em] uppercase text-[#452e57] mb-2">
-                Espace Réservé aux Entreprises (B2B)
-                </span>
-                <h1 className="font-heading text-2xl sm:text-3xl font-semibold text-[#0f4a38]">
-                Accès réservé aux comptes <span className="text-[#452e57]">Entreprise</span>
-                </h1>
-                <p className="text-sm text-[#2f3b37] mt-3 leading-relaxed">
-                Vous êtes actuellement connecté avec un compte <strong>Particulier</strong> ({profile?.email}). Les dispositifs B2B, formations intra-entreprise et demandes de devis sont accessibles uniquement depuis un compte Entreprise.
-                </p>
-            </div>
+  const entrepriseProducts = useMemo(() => {
+    return allItems.filter((item) => {
+      if (!isEntrepriseCatalogItem(item, profile?.role)) return false;
+      if (b2bFilter === "all") return true;
+      return item.categories.includes(b2bFilter);
+    });
+  }, [allItems, profile?.role, b2bFilter]);
 
-            <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
-                <Link
-                to="/particuliers"
-                className="inline-flex items-center justify-center gap-2 bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-xs sm:text-sm px-6 py-3.5 rounded-full border border-[#b89961] transition-all"
-                >
-                <span>Retourner à l’espace Particuliers</span>
-                <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                to="/boutique"
-                className="inline-flex items-center justify-center bg-[#fbf9f4] hover:bg-[#f7f4ec] text-[#0f4a38] font-bold text-xs sm:text-sm px-6 py-3.5 rounded-full border border-[#dfd9ca] transition-all"
-                >
-                Voir mon catalogue
-                </Link>
-            </div>
-            </div>
+  const isParticulierConnected =
+    !loading && Boolean(user) && profile?.role === "particulier";
+
+  if (isParticulierConnected) {
+    return (
+      <div className="min-h-[calc(100svh-86px)] bg-[#faf8f3] py-20 px-5 flex items-center justify-center">
+        <div className="max-w-[560px] w-full bg-white border border-[#e4ded0] rounded-[26px] p-8 sm:p-11 text-center shadow-sm space-y-5">
+          <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#463256]">
+            Espace Entreprises (B2B)
+          </span>
+          <h1 className="font-heading text-2xl sm:text-3xl font-medium text-[#124837]">
+            Accès dédié aux organisations et entreprises
+          </h1>
+          <p className="text-[15px] text-[#33403b] leading-relaxed">
+            Vous êtes actuellement connecté avec votre compte Particulier ({profile?.email}). Retrouvez l’ensemble de vos accompagnements individuels dans votre espace dédié.
+          </p>
+
+          <div className="flex flex-col sm:flex-row justify-center gap-3 pt-3">
+            <Link
+              to="/particuliers"
+              className="inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-7 py-3.5 rounded-full transition-colors"
+            >
+              Retourner à l’espace Particuliers &rarr;
+            </Link>
+            <Link
+              to="/boutique"
+              className="inline-flex items-center justify-center bg-[#faf8f3] hover:bg-[#f0ece1] text-[#18221e] font-semibold text-sm px-6 py-3.5 rounded-full border border-[#dcd5c5] transition-colors"
+            >
+              Voir mon catalogue
+            </Link>
+          </div>
         </div>
-        );
-    }
+      </div>
+    );
+  }
 
   return (
     <div>
-      {/* 1. HERO ENTREPRISES (VIOLET PRUNE) */}
-      <section className="relative w-full min-h-[calc(100svh-76px)] md:min-h-[calc(100svh-84px)] flex items-center justify-center text-center overflow-hidden py-14">
+      {/* 1. HERO ENTREPRISES */}
+      <section className="relative w-full min-h-[540px] lg:min-h-[620px] flex items-center justify-center text-center overflow-hidden py-16 md:py-24">
         <img
           src="/assets/entreprises/Hero_entreprise.jpg"
           alt="Dirigeants, managers et équipes en atelier collaboratif"
           className="absolute inset-0 w-full h-full object-cover object-[center_25%]"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#311f3f]/40 via-[#452e57]/55 to-[#311f3f]/70" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#25182f]/55 via-[#463256]/65 to-[#25182f]/80" />
 
         <div className="relative z-10 max-w-[860px] mx-auto px-5 md:px-8 text-white">
-          <p className="inline-block text-xs md:text-sm font-bold tracking-[0.12em] uppercase text-white bg-[#311f3f]/70 backdrop-blur-md border border-[#e5cf9e]/60 px-4 py-1.5 rounded-full mb-5">
-            Entreprises <span className="text-[#b89961] mx-1">&middot;</span> Dirigeants &bull; Managers &bull; RH &bull; Équipes
+          <p className="inline-block text-xs md:text-[13px] font-semibold tracking-[0.16em] uppercase text-[#ead9b5] mb-5">
+            Entreprises &nbsp;&bull;&nbsp; Dirigeants &bull; Managers &bull; RH &bull; Équipes
           </p>
 
-          <h1 className="font-heading text-2xl sm:text-4xl lg:text-[2.55rem] font-semibold leading-tight text-white drop-shadow mb-5">
-            Leadership, nouveau management et{" "}
-            <span className="text-[#e5cf9e]">performance durable</span>
+          <h1 className="font-heading text-3xl sm:text-4xl lg:text-[2.75rem] font-medium leading-[1.18] text-white mb-6">
+            Leadership, management 3.0 et{" "}
+            <span className="text-[#ead9b5]">performance durable</span>
           </h1>
 
-          <p className="text-base md:text-lg text-white/95 max-w-[740px] mx-auto mb-8 leading-relaxed">
-            Face à un contexte exigeant – <strong>pression</strong> accrue, <strong>surcharge mentale</strong>, <strong>tensions relationnelles</strong>, baisse d’engagement ou <strong>turnover</strong> – JoYu Science accompagne les dirigeants, managers, RH et équipes pour renforcer la performance, la cohésion et la qualité de vie au travail.
+          <p className="text-base sm:text-lg text-white/90 max-w-[740px] mx-auto mb-10 leading-relaxed">
+            Face à la pression opérationnelle, à la surcharge mentale ou aux tensions internes, JoYu Science accompagne vos équipes pour renforcer la cohésion, l’engagement et la qualité de vie au travail.
           </p>
 
-          <div className="flex flex-col sm:flex-row justify-center gap-4 max-w-[300px] sm:max-w-none mx-auto">
+          <div className="flex flex-col sm:flex-row justify-center gap-4 max-w-[320px] sm:max-w-none mx-auto">
             <Link
-              to={reservationTarget}
-              className="min-w-[215px] px-7 py-3.5 rounded-full bg-[#452e57] hover:bg-[#311f3f] text-white font-bold text-base border-2 border-[#b89961] shadow-xl transition-all"
+              to="/demande-devis"
+              className="min-w-[230px] px-8 py-4 rounded-full bg-[#ead9b5] hover:bg-white text-[#18221e] font-semibold text-base shadow-lg transition-colors"
             >
-              Planifier un échange &rarr;
+              Demander un devis &rarr;
             </Link>
             <a
               href="#section-solutions-b2b"
-              className="min-w-[215px] px-7 py-3.5 rounded-full bg-white hover:bg-[#f7f4ec] text-[#452e57] font-bold text-base border-2 border-[#b89961] shadow-xl transition-all"
+              className="min-w-[230px] px-8 py-4 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white font-semibold text-base border border-white/35 transition-colors"
             >
-              Nos solutions &darr;
+              Découvrir nos programmes &darr;
             </a>
           </div>
         </div>
       </section>
 
-      {/* 2. ENCADRÉ MÉTHODE JOYU SCIENCE */}
-      <section className="py-14 md:py-20">
+      {/* REPÈRE SIMPLE : DÉROULÉ SUR MESURE */}
+      <section className="py-10 border-b border-[#e4ded0] bg-[#faf8f3]">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="bg-[#f7f4ec] border border-[#dfd9ca] rounded-[26px] p-6 sm:p-10">
-            <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr_1.1fr] gap-8 items-center">
-              <div className="border-l-3 border-[#b89961] pl-5">
-                <h2 className="font-heading text-2xl font-semibold text-[#0f4a38] mb-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="flex items-start gap-4">
+              <span className="font-heading text-2xl text-[#463256] shrink-0">
+                01
+              </span>
+              <div>
+                <h3 className="font-semibold text-base text-[#18221e] mb-1">
+                  Échange &amp; diagnostic
+                </h3>
+                <p className="text-sm text-[#5b6963] leading-relaxed">
+                  Analyse de votre contexte, de vos objectifs et de la taille de votre collectif avec la direction ou les RH.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-4">
+              <span className="font-heading text-2xl text-[#463256] shrink-0">
+                02
+              </span>
+              <div>
+                <h3 className="font-semibold text-base text-[#18221e] mb-1">
+                  Devis &amp; format sur mesure
+                </h3>
+                <p className="text-sm text-[#5b6963] leading-relaxed">
+                  Demi-journée, journée complète ou plusieurs jours consécutifs, sur site ou dans un lieu dédié.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-4">
+              <span className="font-heading text-2xl text-[#463256] shrink-0">
+                03
+              </span>
+              <div>
+                <h3 className="font-semibold text-base text-[#18221e] mb-1">
+                  Intervention &amp; suivi
+                </h3>
+                <p className="text-sm text-[#5b6963] leading-relaxed">
+                  Outils directement transposables au quotidien et bilan des évolutions à chaud et à froid.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. NOS PROGRAMMES POUR LES ENTREPRISES (GRILLE ÉDITORIALE LISIBLE) */}
+      <section id="section-solutions-b2b" className="py-16 md:py-22">
+        <div className="max-w-[1200px] mx-auto px-5 md:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+            <div>
+              <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#463256] mb-2">
+                Interventions intra-entreprise &bull; Sur devis
+              </span>
+              <h2 className="font-heading text-2xl sm:text-3xl md:text-[2.15rem] font-medium text-[#18221e]">
+                Nos solutions pour votre organisation
+              </h2>
+              <p className="text-[15px] text-[#5b6963] mt-1.5 max-w-[640px]">
+                Consultez le détail de chaque intervention ou demandez directement une proposition adaptée à vos équipes.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <Link
+                to="/demande-devis"
+                className="px-5 py-2.5 rounded-full bg-[#463256] hover:bg-[#332340] text-white font-semibold text-sm transition-colors"
+              >
+                Demander un devis &rarr;
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-8 no-scrollbar">
+            {B2B_FILTER_PILLS.map((pill) => (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setB2bFilter(pill.key)}
+                className={`px-4.5 py-2.5 rounded-full text-sm font-semibold border whitespace-nowrap transition-colors cursor-pointer ${
+                  b2bFilter === pill.key
+                    ? "bg-[#463256] text-white border-[#463256]"
+                    : "bg-white text-[#24302c] border-[#dcd5c5] hover:border-[#463256]/50"
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          {loadingProducts && entrepriseProducts.length === 0 ? (
+            <div className="py-14 text-center text-[15px] text-[#5b6963]">
+              Chargement des solutions entreprises...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+              {entrepriseProducts.map((item) => (
+                <article
+                  key={item.id}
+                  className="group bg-white border border-[#e4ded0] hover:border-[#463256]/45 rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(70,50,86,0.08)] transition-all"
+                >
+                  <Link to={getProductDetailUrl(item)} className="block flex-1">
+                    <div className="relative w-full h-48 overflow-hidden bg-[#f5f1e8]">
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        className="w-full h-full object-cover object-[center_25%] transition-transform duration-500 group-hover:scale-105"
+                      />
+                      <span className="absolute top-3.5 left-3.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#463256]/95 text-white">
+                        {item.duration
+                          ? `${item.duration.replace("*", "")} • Modulable`
+                          : "Sur mesure"}
+                      </span>
+                    </div>
+
+                    <div className="p-6 pb-4">
+                      {item.sectionTitle && (
+                        <span className="block text-xs font-semibold uppercase tracking-wider text-[#96763f] mb-1.5">
+                          {item.sectionTitle}
+                        </span>
+                      )}
+                      <h3 className="font-heading text-xl font-medium text-[#463256] mb-2.5 leading-snug group-hover:underline">
+                        {item.title}
+                      </h3>
+                      <p className="text-[15px] text-[#33403b] leading-relaxed line-clamp-3">
+                        {item.description}
+                      </p>
+                    </div>
+                  </Link>
+
+                  <div className="px-6 py-4 border-t border-[#efeae0] flex items-center justify-between gap-2 bg-[#faf8f3]/60">
+                    <div>
+                      <span className="font-heading text-lg font-semibold text-[#463256]">
+                        {item.price}
+                      </span>
+                      {item.priceNote && (
+                        <span className="text-xs text-[#5b6963] ml-1.5">
+                          {item.priceNote}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={getProductDetailUrl(item)}
+                        className="text-sm font-semibold text-[#33403b] hover:text-[#463256] px-2 py-1"
+                      >
+                        Détail
+                      </Link>
+                      <Link
+                        to={`/demande-devis?offer=${encodeURIComponent(item.id)}`}
+                        className="text-sm font-semibold px-3.5 py-1.5 rounded-full bg-[#463256] hover:bg-[#332340] text-white transition-colors"
+                      >
+                        Devis &rarr;
+                      </Link>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. LA MÉTHODE JOYU SCIENCE */}
+      <section className="py-12 md:py-18">
+        <div className="max-w-[1200px] mx-auto px-5 md:px-8">
+          <div className="bg-[#f5f1e8] border border-[#e4ded0] rounded-[28px] p-7 sm:p-11">
+            <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_0.95fr_1.1fr] gap-9 items-center">
+              <div>
+                <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-2">
+                  Fondements scientifiques &amp; humains
+                </span>
+                <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#124837] mb-3.5">
                   La méthode JoYu Science
                 </h2>
-                <p className="text-sm text-[#141f1b] leading-relaxed mb-5">
-                  Une approche intégrative qui allie neurosciences, <strong>ressources neurocorporelles</strong>, management 3.0 et <strong>leadership personnel</strong>, pour des organisations plus performantes, humaines et durables.
+                <p className="text-[15px] text-[#33403b] leading-relaxed mb-6">
+                  Une approche intégrative reliant neurosciences appliquées, ressources neurocorporelles, management 3.0 et leadership personnel, pour des collectifs plus sereins et performants.
                 </p>
                 <Link
                   to="/methode"
-                  className="inline-flex items-center gap-2 bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-sm px-7 py-3 rounded-full border-2 border-[#b89961] shadow-md transition-all"
+                  className="inline-flex items-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full transition-colors"
                 >
                   Découvrir la méthode &rarr;
                 </Link>
@@ -193,140 +333,111 @@ export function EntreprisesPage() {
 
               <VennDiagramSvg />
 
-              <div className="flex flex-col gap-4 lg:border-l lg:border-[#dfd9ca] lg:pl-6">
-                <div className="flex items-start gap-3.5">
-                  <span className="w-9.5 h-9.5 rounded-xl bg-white border border-[#dfd9ca] text-[#452e57] inline-flex items-center justify-center shrink-0">
-                    <Brain className="w-5 h-5" />
+              <div className="flex flex-col gap-5 lg:border-l lg:border-[#dcd5c5] lg:pl-7">
+                <div>
+                  <span className="font-heading text-lg text-[#96763f] mr-2">
+                    01.
                   </span>
-                  <div>
-                    <h4 className="font-bold text-sm text-[#141f1b]">Discerner</h4>
-                    <p className="text-xs text-[#2f3b37]">
-                      Clarifier les enjeux face à la <strong>pression</strong>
-                    </p>
-                  </div>
+                  <strong className="text-base text-[#18221e]">Discerner</strong>
+                  <p className="text-sm text-[#33403b] mt-0.5 leading-relaxed">
+                    Clarifier les priorités et décider avec lucidité sous pression.
+                  </p>
                 </div>
 
-                <div className="flex items-start gap-3.5">
-                  <span className="w-9.5 h-9.5 rounded-xl bg-white border border-[#dfd9ca] text-[#9e7d43] inline-flex items-center justify-center shrink-0">
-                    <Layers className="w-5 h-5" />
+                <div>
+                  <span className="font-heading text-lg text-[#96763f] mr-2">
+                    02.
                   </span>
-                  <div>
-                    <h4 className="font-bold text-sm text-[#141f1b]">Aligner &amp; Ancrer</h4>
-                    <p className="text-xs text-[#2f3b37]">
-                      Réguler la <strong>surcharge mentale</strong> et mobiliser l’énergie
-                    </p>
-                  </div>
+                  <strong className="text-base text-[#18221e]">
+                    Aligner &amp; Réguler
+                  </strong>
+                  <p className="text-sm text-[#33403b] mt-0.5 leading-relaxed">
+                    Prévenir la surcharge mentale et préserver l’énergie des équipes.
+                  </p>
                 </div>
 
-                <div className="flex items-start gap-3.5">
-                  <span className="w-9.5 h-9.5 rounded-xl bg-white border border-[#dfd9ca] text-[#0f4a38] inline-flex items-center justify-center shrink-0">
-                    <TrendingUp className="w-5 h-5" />
+                <div>
+                  <span className="font-heading text-lg text-[#96763f] mr-2">
+                    03.
                   </span>
-                  <div>
-                    <h4 className="font-bold text-sm text-[#141f1b]">Transformer &amp; Interagir</h4>
-                    <p className="text-xs text-[#2f3b37]">
-                      Prévenir le <strong>désengagement</strong> et le <strong>turnover</strong>
-                    </p>
-                  </div>
+                  <strong className="text-base text-[#18221e]">
+                    Coopérer durablement
+                  </strong>
+                  <p className="text-sm text-[#33403b] mt-0.5 leading-relaxed">
+                    Renforcer la confiance, l’engagement et réduire le turnover.
+                  </p>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. NOS SOLUTIONS POUR LES ENTREPRISES */}
-      <section id="section-solutions-b2b" className="py-12 md:py-16">
-        <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <h2 className="font-heading text-2xl md:text-3xl font-semibold text-[#0f4a38] text-center mb-9">
-            Nos solutions pour les entreprises
-          </h2>
-
-          <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-4 no-scrollbar">
-            {B2B_SOLUTIONS.map((sol) => (
-              <Link
-                key={sol.title}
-                to={reservationTarget}
-                className="flex-none w-[75%] sm:w-[44%] lg:w-[calc(25%-12px)] snap-start bg-white border border-[#dfd9ca] hover:border-[#b89961] rounded-[22px] overflow-hidden flex flex-col text-center shadow-sm hover:-translate-y-1 transition-all group"
-              >
-                <div className="relative w-full h-38 bg-[#fbf9f4]">
-                  <img
-                    src={sol.img}
-                    alt={sol.title}
-                    className="w-full h-full object-cover object-[center_25%]"
-                  />
-                  <span className="absolute -bottom-5 left-1/2 -translate-x-1/2 w-10.5 h-10.5 rounded-full bg-[#452e57] text-white border-3 border-white inline-flex items-center justify-center shadow-md">
-                    <sol.Icon className="w-4.5 h-4.5" />
-                  </span>
-                </div>
-                <div className="pt-8 px-4 pb-5 flex flex-col items-center flex-1">
-                  <h3 className="font-bold text-sm text-[#452e57] mb-2">{sol.title}</h3>
-                  <p className="text-xs text-[#2f3b37] leading-relaxed mb-4 flex-1">{sol.desc}</p>
-                  <span className="w-7.5 h-7.5 rounded-full border border-[#dfd9ca] group-hover:bg-[#452e57] group-hover:text-white group-hover:border-[#452e57] inline-flex items-center justify-center text-xs transition-colors">
-                    &rarr;
-                  </span>
-                </div>
-              </Link>
-            ))}
           </div>
         </div>
       </section>
 
       {/* 4. DES RÉSULTATS CONCRETS ET MESURABLES */}
-      <section className="py-14 md:py-20">
+      <section className="py-12 md:py-18">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="bg-gradient-to-br from-[#311f3f] via-[#452e57] to-[#0f4a38] text-white rounded-[26px] border border-[#e5cf9e]/45 px-5 py-9 sm:px-10 sm:py-12 lg:p-14 shadow-2xl">
-            <div className="text-center max-w-[760px] mx-auto mb-10">
-              <span className="block text-xs font-bold tracking-[0.18em] uppercase text-[#e5cf9e] mb-2.5">
+          <div className="bg-gradient-to-br from-[#2d1e39] via-[#463256] to-[#1a3a2f] text-white rounded-[28px] px-6 py-10 sm:px-11 sm:py-14">
+            <div className="text-center max-w-[740px] mx-auto mb-11">
+              <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#ead9b5] mb-2.5">
                 Impact &amp; Suivi d’intervention
               </span>
-              <h2 className="font-heading text-2xl md:text-3xl font-semibold text-white mb-3.5">
+              <h2 className="font-heading text-2xl sm:text-3xl md:text-[2.15rem] font-medium text-white mb-3.5">
                 Des résultats concrets et mesurables
               </h2>
-              <p className="text-sm md:text-base text-white/90 leading-relaxed">
-                Chaque programme s’appuie sur un diagnostic initial avec la direction et les ressources humaines, suivi d’une évaluation à chaud et à froid des évolutions managériales et collectives.
+              <p className="text-[15px] sm:text-base text-white/85 leading-relaxed">
+                Chaque intervention s’appuie sur un cadrage initial avec la direction ou les ressources humaines, suivi d’une évaluation à chaud et à froid.
               </p>
             </div>
 
-            <div className="flex lg:grid lg:grid-cols-3 gap-4 lg:gap-5 overflow-x-auto lg:overflow-visible snap-x snap-mandatory pb-4 lg:pb-0 mb-8 no-scrollbar">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mb-10">
               {RESULTS_PILLARS.map((pillar) => (
                 <article
                   key={pillar.title}
-                  className={`flex-none w-[82%] sm:w-[60%] lg:w-auto snap-start bg-white/8 backdrop-blur-md border border-[#e5cf9e]/30 hover:border-[#e5cf9e] rounded-[22px] p-6 flex flex-col gap-2.5 transition-all ${
+                  className={`bg-white/8 backdrop-blur-sm border border-white/15 rounded-[22px] p-6 sm:p-7 flex flex-col gap-2.5 ${
                     pillar.wideDesktop ? "lg:col-span-2" : ""
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="w-11 h-11 rounded-2xl bg-[#e5cf9e]/15 border border-[#e5cf9e]/45 text-[#e5cf9e] inline-flex items-center justify-center shrink-0">
-                      <pillar.Icon className="w-5 h-5" />
+                    <span className="font-heading text-2xl text-[#ead9b5]">
+                      {pillar.num}
                     </span>
-                    <span className="text-[11px] font-bold tracking-wider uppercase text-[#e5cf9e] bg-black/25 px-3 py-1 rounded-full">
+                    <span className="text-xs font-medium tracking-wide text-[#ead9b5] bg-black/20 px-3 py-1 rounded-full">
                       {pillar.kpi}
                     </span>
                   </div>
-                  <h3 className="font-heading text-xl font-semibold text-white">{pillar.title}</h3>
-                  <p className="text-sm text-white/90 leading-relaxed">{pillar.desc}</p>
+                  <h3 className="font-heading text-xl font-medium text-white">
+                    {pillar.title}
+                  </h3>
+                  <p className="text-[15px] text-white/85 leading-relaxed">
+                    {pillar.desc}
+                  </p>
                 </article>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-7 border-t border-[#e5cf9e]/30 text-center">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8 border-t border-white/15 text-center">
               <div>
-                <strong className="block font-heading text-2xl font-bold text-[#e5cf9e] mb-1">120+</strong>
-                <span className="text-xs md:text-sm text-white/90">
+                <strong className="block font-heading text-3xl font-medium text-[#ead9b5] mb-1">
+                  120+
+                </strong>
+                <span className="text-sm text-white/85">
                   Organisations, CODIR et équipes accompagnés
                 </span>
               </div>
               <div>
-                <strong className="block font-heading text-2xl font-bold text-[#e5cf9e] mb-1">3 temps</strong>
-                <span className="text-xs md:text-sm text-white/90">
-                  Diagnostic initial &bull; Accompagnement &bull; Bilan à froid
+                <strong className="block font-heading text-3xl font-medium text-[#ead9b5] mb-1">
+                  3 temps
+                </strong>
+                <span className="text-sm text-white/85">
+                  Diagnostic initial &bull; Intervention &bull; Bilan à froid
                 </span>
               </div>
               <div>
-                <strong className="block font-heading text-2xl font-bold text-[#e5cf9e] mb-1">Sur mesure</strong>
-                <span className="text-xs md:text-sm text-white/90">
-                  Programmes adaptés à vos enjeux opérationnels
+                <strong className="block font-heading text-3xl font-medium text-[#ead9b5] mb-1">
+                  Sur mesure
+                </strong>
+                <span className="text-sm text-white/85">
+                  Formats modulables selon vos contraintes opérationnelles
                 </span>
               </div>
             </div>
@@ -334,15 +445,29 @@ export function EntreprisesPage() {
         </div>
       </section>
 
-      {/* 5. BARRE DE PRISE DE RENDEZ-VOUS ENTREPRISES */}
-      <section className="pt-8 pb-24">
+      {/* 5. APPEL À DEVIS ENTREPRISES */}
+      <section className="pt-6 pb-24">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <BookingWidget
-            variant="plum"
-            title="Échangeons sur vos besoins"
-            subtitle="Un premier rendez-vous pour étudier ensemble la solution la plus adaptée à votre organisation."
-            ctaLabel="Réserver un rendez-vous →"
-          />
+          <div className="bg-[#faf8f3] border border-[#dcd5c5] rounded-[26px] p-7 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-[680px]">
+              <span className="block text-xs font-semibold uppercase tracking-[0.18em] text-[#463256] mb-2">
+                Proposition personnalisée
+              </span>
+              <h3 className="font-heading text-2xl sm:text-3xl font-medium text-[#18221e] mb-2">
+                Construisons votre intervention sur mesure
+              </h3>
+              <p className="text-[15px] text-[#33403b] leading-relaxed">
+                Indiquez la prestation envisagée, le nombre de participants et vos dates souhaitées en consultant les disponibilités de notre calendrier.
+              </p>
+            </div>
+
+            <Link
+              to="/demande-devis"
+              className="inline-flex items-center justify-center bg-[#463256] hover:bg-[#332340] text-white font-semibold text-base px-8 py-4 rounded-full shadow-sm transition-colors shrink-0"
+            >
+              Demander un devis &rarr;
+            </Link>
+          </div>
         </div>
       </section>
     </div>

@@ -1,212 +1,124 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import {
-  ChevronDown,
-  SlidersHorizontal,
-  BookOpen,
-  CalendarCheck,
-  ShoppingBag,
-  Check,
-  Unlock,
-  UserCheck,
-  Lock,
-  Sparkles,
-} from "lucide-react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "../lib/firebase";
-import {
-  CATALOG_SECTIONS as SECTION_META,
-  type FilterKey,
-  type CatalogItem,
-  type CatalogSection,
-  type UniverseType,
-} from "../data/catalog";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { ChevronDown, Check } from "lucide-react";
+import { type FilterKey, type CatalogItem } from "../data/catalog";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import {
+  getProductDetailUrl,
+  isEntrepriseCatalogItem,
+  isItemAllowedForRole,
+  isParticulierCatalogItem,
+  isStandaloneProduct,
+  parsePriceNumber,
+  useCatalogProducts,
+} from "../lib/useCatalogProducts";
 
 type ExtendedFilterKey = FilterKey | "sans-compte";
 
+const VALID_FILTERS: ExtendedFilterKey[] = [
+  "all",
+  "sans-compte",
+  "particuliers",
+  "entreprises",
+  "ibooks",
+  "retraites",
+  "coaching",
+  "ateliers",
+];
+
+function parseFilterParam(raw: string | null): ExtendedFilterKey {
+  if (raw && (VALID_FILTERS as string[]).includes(raw)) {
+    return raw as ExtendedFilterKey;
+  }
+  return "all";
+}
+
 const FILTER_LABELS: Record<ExtendedFilterKey, string> = {
   all: "Tout le catalogue",
-  "sans-compte": "Achat libre (Sans compte)",
-  particuliers: "Accompagnements Particuliers",
-  entreprises: "Solutions Entreprises",
-  ibooks: "iBooks & JOY FOOD®",
+  "sans-compte": "Guides numériques (Sans compte)",
+  particuliers: "Particuliers",
+  entreprises: "Entreprises",
+  ibooks: "iBooks & Joy Food®",
   retraites: "Retraites & Séminaires",
   coaching: "Coaching & Formations",
   ateliers: "Ateliers & Conférences",
 };
 
-function parsePriceNumber(priceStr: string): number {
-  const cleaned = priceStr.replace(/[^\d,.-]/g, "").replace(",", ".");
-  const val = parseFloat(cleaned);
-  return Number.isNaN(val) ? 0 : val;
-}
-
-function isStandaloneProduct(item: CatalogItem): boolean {
-  return item.requiresAccount === false || item.categories.includes("ibooks");
-}
-
-function isItemAllowedForRole(
-  item: CatalogItem,
-  role?: "particulier" | "entreprise" | "admin"
-): boolean {
-  const isIbook = isStandaloneProduct(item) && item.universe === "particuliers";
-  if (isIbook) return true;
-  if (role === "entreprise" || role === "admin") return true;
-  if (role === "particulier") return item.universe === "particuliers";
-  return true;
-}
-
-function getAccompagnementDestination(item: CatalogItem, isLoggedIn: boolean): string {
-  const target = `/reservation?offer=${encodeURIComponent(item.title)}`;
-  return isLoggedIn ? target : `/connexion?redirect=${encodeURIComponent(target)}`;
-}
-
-function mapDocToCatalogItem(docId: string, data: Record<string, any>): CatalogItem {
-  const categories: FilterKey[] = Array.isArray(data.categories)
-    ? (data.categories.filter((c: unknown) =>
-        ["particuliers", "entreprises", "ibooks", "retraites", "coaching", "ateliers"].includes(
-          String(c)
-        )
-      ) as FilterKey[])
-    : ["particuliers"];
-
-  const universe: UniverseType =
-    data.universe === "entreprises" ||
-    data.universe === "mixte" ||
-    data.universe === "particuliers"
-      ? data.universe
-      : categories.includes("entreprises")
-      ? "entreprises"
-      : "particuliers";
-
-  const numericPrice =
-    typeof data.price === "number"
-      ? data.price
-      : parsePriceNumber(String(data.priceDisplay ?? data.price ?? "0"));
-  const priceDisplay =
-    String(data.priceDisplay ?? "").trim() ||
-    (numericPrice > 0 ? `${numericPrice.toLocaleString("fr-FR")} €` : "Sur devis");
-
-  const requiresAccount =
-    typeof data.requiresAccount === "boolean"
-      ? data.requiresAccount
-      : !categories.includes("ibooks");
-
-  const layout: CatalogItem["layout"] =
-    data.layout === "spotlight" || data.layout === "feature" || data.layout === "row"
-      ? data.layout
-      : categories.includes("ibooks")
-      ? "spotlight"
-      : "row";
-
-  return {
-    id: String(data.id ?? docId),
-    title: String(data.title ?? docId),
-    highlightGold: data.highlightGold ? String(data.highlightGold) : undefined,
-    tag: String(data.tag ?? ""),
-    duration: String(data.duration ?? ""),
-    description: String(data.description ?? ""),
-    price: priceDisplay,
-    priceNote: String(data.priceNote ?? ""),
-    ctaLabel: String(
-      data.ctaLabel ?? (universe === "entreprises" ? "Demander un devis" : "Réserver")
-    ),
-    image: String(data.image ?? ""),
-    universe,
-    categories,
-    layout,
-    requiresAccount,
-    ribbon: data.ribbon ? String(data.ribbon) : undefined,
-    badge:
-      data.badge && data.badge.text
-        ? {
-            text: String(data.badge.text),
-            variant:
-              data.badge.variant === "plum" ||
-              data.badge.variant === "green" ||
-              data.badge.variant === "gold"
-                ? data.badge.variant
-                : "gold",
-          }
-        : undefined,
-  };
-}
-
-function buildSectionsFromDbDocs(
-  docs: Array<{ id: string; data: Record<string, any> }>
-): CatalogSection[] {
-  const sectionMap = new Map<string, CatalogSection>();
-
-  for (const meta of SECTION_META) {
-    sectionMap.set(meta.number, {
-      ...meta,
-      items: [],
-    });
+function renderTitleWithGold(title: string, highlightGold?: string) {
+  if (highlightGold && !title.includes(highlightGold)) {
+    return (
+      <>
+        {title} <span className="text-[#96763f]">{highlightGold}</span>
+      </>
+    );
   }
+  const token =
+    highlightGold && title.includes(highlightGold)
+      ? highlightGold
+      : title.includes("Joy Food®")
+      ? "Joy Food®"
+      : title.includes("JOY FOOD®")
+      ? "JOY FOOD®"
+      : null;
 
-  for (const { id, data } of docs) {
-    const item = mapDocToCatalogItem(id, data);
-    const secNum = String(data.sectionNumber ?? (item.categories.includes("ibooks") ? "01" : "02"));
-
-    if (!sectionMap.has(secNum)) {
-      sectionMap.set(secNum, {
-        number: secNum,
-        eyebrow: data.eyebrow ? String(data.eyebrow) : undefined,
-        title: String(data.sectionTitle ?? `Section ${secNum}`),
-        subtitle: String(data.sectionSubtitle ?? ""),
-        universe: item.universe === "entreprises" ? "entreprises" : "particuliers",
-        categories: item.categories,
-        items: [],
-      });
-    }
-
-    sectionMap.get(secNum)!.items.push(item);
-  }
-
-  return Array.from(sectionMap.values())
-    .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))
-    .filter((sec) => sec.items.length > 0);
+  if (!token) return title;
+  const idx = title.indexOf(token);
+  return (
+    <>
+      {title.slice(0, idx)}
+      <span className="text-[#96763f]">{token}</span>
+      {title.slice(idx + token.length)}
+    </>
+  );
 }
 
 export function BoutiquePage() {
-  const [activeFilter, setActiveFilter] = useState<ExtendedFilterKey>("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+
+  const filterParam = searchParams.get("filter");
+  const productParam = searchParams.get("product");
+  const hashProductId = location.hash.startsWith("#product-")
+    ? decodeURIComponent(location.hash.replace("#product-", ""))
+    : null;
+  const selectedProductId = productParam || hashProductId;
+
+  const [activeFilter, setActiveFilter] = useState<ExtendedFilterKey>(() =>
+    parseFilterParam(filterParam)
+  );
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
-  const [dbSections, setDbSections] = useState<CatalogSection[]>([]);
-  const [loadingProducts, setLoadingProducts] = useState(true);
+  const lastScrolledKeyRef = useRef<string | null>(null);
 
   const { user, profile } = useAuth();
   const { addItem } = useCart();
+  const {
+    sections: dbSections,
+    allItems,
+    loading: loadingProducts,
+  } = useCatalogProducts();
 
   useEffect(() => {
-    setLoadingProducts(true);
-    const unsubscribe = onSnapshot(
-      collection(db, "products"),
-      (snap) => {
-        const docs = snap.docs.map((d) => ({
-          id: d.id,
-          data: d.data() as Record<string, any>,
-        }));
-        setDbSections(buildSectionsFromDbDocs(docs));
-        setLoadingProducts(false);
-      },
-      () => {
-        setDbSections([]);
-        setLoadingProducts(false);
-      }
-    );
-
-    return () => unsubscribe();
-  }, []);
+    const nextFilter = parseFilterParam(filterParam);
+    if (profile?.role === "particulier" && nextFilter === "entreprises") {
+      setActiveFilter("particuliers");
+      return;
+    }
+    if (filterParam) {
+      setActiveFilter(nextFilter);
+    }
+  }, [filterParam, profile?.role]);
 
   const handleAddProductToCart = async (item: CatalogItem) => {
     if (!isStandaloneProduct(item)) return;
     await addItem({
       id: item.id,
-      title: item.highlightGold ? `${item.title} ${item.highlightGold}`.trim() : item.title,
+      title:
+        item.highlightGold && !item.title.includes(item.highlightGold)
+          ? `${item.title} ${item.highlightGold}`.trim()
+          : item.title,
       price: parsePriceNumber(item.price),
       priceNote: item.priceNote,
       image: item.image,
@@ -220,19 +132,70 @@ export function BoutiquePage() {
     setActiveFilter(key);
     setDesktopMenuOpen(false);
     setMobileMenuOpen(false);
+    const next = new URLSearchParams(searchParams);
+    if (key === "all") {
+      next.delete("filter");
+    } else {
+      next.set("filter", key);
+    }
+    next.delete("product");
+    setSearchParams(next, { replace: true });
   };
 
-  const filterItem = (item: CatalogItem) => {
+  const matchesFilterKey = (item: CatalogItem, filterKey: ExtendedFilterKey) => {
     if (!isItemAllowedForRole(item, profile?.role)) return false;
-    if (activeFilter === "all") return true;
-    if (activeFilter === "sans-compte") return isStandaloneProduct(item);
-    return item.categories.includes(activeFilter);
+    if (filterKey === "all") return true;
+    if (filterKey === "sans-compte") return isStandaloneProduct(item);
+    if (filterKey === "particuliers") {
+      return isParticulierCatalogItem(item, profile?.role);
+    }
+    if (filterKey === "entreprises") {
+      return isEntrepriseCatalogItem(item, profile?.role);
+    }
+    return item.categories.includes(filterKey);
   };
+
+  const filterItem = (item: CatalogItem) => matchesFilterKey(item, activeFilter);
+
+  useEffect(() => {
+    if (loadingProducts || !selectedProductId || allItems.length === 0) return;
+
+    const targetItem = allItems.find((i) => i.id === selectedProductId);
+    if (!targetItem || !isItemAllowedForRole(targetItem, profile?.role)) return;
+
+    if (!matchesFilterKey(targetItem, activeFilter)) {
+      setActiveFilter("all");
+      return;
+    }
+
+    const scrollKey = `${selectedProductId}:${activeFilter}`;
+    if (lastScrolledKeyRef.current === scrollKey) return;
+
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`product-${selectedProductId}`);
+      if (el) {
+        lastScrolledKeyRef.current = scrollKey;
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 80);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    loadingProducts,
+    selectedProductId,
+    allItems,
+    activeFilter,
+    profile?.role,
+  ]);
 
   const standaloneSections = useMemo(
     () =>
       dbSections
-        .filter((sec) => sec.number === "01" || sec.items.some((i) => i.categories.includes("ibooks")))
+        .filter(
+          (sec) =>
+            sec.number === "01" ||
+            sec.items.some((i) => i.categories.includes("ibooks"))
+        )
         .map((sec) => ({ ...sec, items: sec.items.filter(filterItem) }))
         .filter((sec) => sec.items.length > 0),
     [dbSections, profile?.role, activeFilter]
@@ -254,53 +217,47 @@ export function BoutiquePage() {
   return (
     <div>
       {/* 1. EN-TÊTE ÉDITORIAL */}
-      <section className="bg-gradient-to-br from-[#fbf9f4] via-[#f5f0e4] to-white border-b border-[#dfd9ca] pt-12 pb-14 md:pt-16 md:pb-16">
+      <section className="bg-[#faf8f3] border-b border-[#e4ded0] py-14 md:py-18">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="w-full">
-            <span className="block text-xs font-bold tracking-[0.18em] uppercase text-[#9e7d43] mb-2.5">
-              Boutique Officielle &amp; Réservations
+          <div className="max-w-[780px]">
+            <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-2.5">
+              Catalogue Officiel &amp; Réservations
             </span>
-            <h1 className="font-heading text-2xl sm:text-4xl font-semibold text-[#0f4a38]">
-              Choisissez votre parcours <span className="text-[#9e7d43]">JoYu Science</span>
+            <h1 className="font-heading text-3xl sm:text-4xl lg:text-[2.6rem] font-medium text-[#124837] leading-tight">
+              Toutes les offres <span className="text-[#96763f]">JoYu Science</span>
             </h1>
-            <div className="w-14 h-0.5 bg-[#b89961] rounded-full my-4" />
-            <p className="w-full text-[#141f1b] text-sm sm:text-base md:text-lg leading-relaxed">
-              Que vous souhaitiez télécharger immédiatement un guide numérique en toute autonomie ou réserver un accompagnement personnalisé, sélectionnez la formule adaptée à votre besoin.
+            <div className="w-12 h-px bg-[#bfa36f] my-5" />
+            <p className="text-[15px] sm:text-lg text-[#33403b] leading-relaxed">
+              Cliquez sur n’importe quelle offre pour consulter sa présentation détaillée. Téléchargez librement nos guides numériques sans compte, réservez une séance individuelle ou demandez un devis pour votre entreprise.
             </p>
           </div>
 
           {!user && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-9">
               <div
                 onClick={() => selectFilter("sans-compte")}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => e.key === "Enter" && selectFilter("sans-compte")}
-                className={`text-left rounded-[24px] p-6 border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                className={`text-left rounded-[22px] p-6 border transition-all cursor-pointer flex flex-col justify-between ${
                   activeFilter === "sans-compte"
-                    ? "bg-white border-[#9e7d43] shadow-lg ring-4 ring-[#b89961]/15"
-                    : "bg-white/90 hover:bg-white border-[#dfd9ca] hover:border-[#b89961] shadow-sm"
+                    ? "bg-white border-[#96763f] shadow-sm"
+                    : "bg-white/90 hover:bg-white border-[#e4ded0] hover:border-[#bfa36f]"
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-[#e5cf9e]/50 text-[#141f1b] border border-[#b89961]">
-                      <Unlock className="w-3.5 h-3.5 text-[#9e7d43]" />
-                      Accès libre • Sans connexion
-                    </span>
-                    <BookOpen className="w-5 h-5 text-[#9e7d43]" />
-                  </div>
-
-                  <h2 className="font-heading text-xl font-bold text-[#0f4a38] mb-1.5">
-                    1. Éditions &amp; iBooks <span className="text-[#9e7d43]">Joy Food®</span>
+                  <span className="inline-block text-xs font-semibold uppercase tracking-wider text-[#96763f] mb-2">
+                    Accès libre • Sans création de compte
+                  </span>
+                  <h2 className="font-heading text-xl font-medium text-[#124837] mb-2">
+                    Guides numériques &amp; iBooks Joy Food®
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#2f3b37] leading-relaxed">
-                    Ressources numériques en téléchargement immédiat. <strong>Aucune création de compte requise</strong> : ajoutez au panier ou achetez directement.
+                  <p className="text-[15px] text-[#33403b] leading-relaxed">
+                    Commandez et téléchargez immédiatement vos ouvrages numériques en toute autonomie.
                   </p>
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-[#dfd9ca]/70 flex items-center justify-between text-xs font-bold text-[#9e7d43]">
-                  <span>Voir uniquement les guides sans compte</span>
+                <div className="mt-4 pt-3 border-t border-[#efeae0] flex items-center justify-between text-sm font-semibold text-[#96763f]">
+                  <span>Afficher les guides numériques</span>
                   <span>&rarr;</span>
                 </div>
               </div>
@@ -309,32 +266,29 @@ export function BoutiquePage() {
                 onClick={() => selectFilter("particuliers")}
                 role="button"
                 tabIndex={0}
-                onKeyDown={(e) => e.key === "Enter" && selectFilter("particuliers")}
-                className={`text-left rounded-[24px] p-6 border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                  activeFilter === "particuliers" || activeFilter === "entreprises"
-                    ? "bg-white border-[#0f4a38] shadow-lg ring-4 ring-[#0f4a38]/10"
-                    : "bg-white/90 hover:bg-white border-[#dfd9ca] hover:border-[#0f4a38] shadow-sm"
+                onKeyDown={(e) =>
+                  e.key === "Enter" && selectFilter("particuliers")
+                }
+                className={`text-left rounded-[22px] p-6 border transition-all cursor-pointer flex flex-col justify-between ${
+                  activeFilter === "particuliers" ||
+                  activeFilter === "entreprises"
+                    ? "bg-white border-[#124837] shadow-sm"
+                    : "bg-white/90 hover:bg-white border-[#e4ded0] hover:border-[#124837]/50"
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-[#0f4a38]/10 text-[#0f4a38] border border-[#0f4a38]/25">
-                      <Lock className="w-3.5 h-3.5" />
-                      Compte client requis
-                    </span>
-                    <CalendarCheck className="w-5 h-5 text-[#0f4a38]" />
-                  </div>
-
-                  <h2 className="font-heading text-xl font-bold text-[#0f4a38] mb-1.5">
-                    2. Accompagnements, Retraites &amp; Entreprises
+                  <span className="inline-block text-xs font-semibold uppercase tracking-wider text-[#124837] mb-2">
+                    Sur rendez-vous ou sur devis
+                  </span>
+                  <h2 className="font-heading text-xl font-medium text-[#124837] mb-2">
+                    Séances, Retraites &amp; Interventions Entreprises
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#2f3b37] leading-relaxed">
-                    Séances individuelles, coachings, retraites et formations. <strong>Connexion requise</strong> pour choisir vos créneaux, suivre vos rendez-vous et recevoir vos rappels SMS.
+                  <p className="text-[15px] text-[#33403b] leading-relaxed">
+                    Coaching, breathwork, retraites de 7 jours pour les particuliers, ou programmes sur devis pour les entreprises.
                   </p>
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-[#dfd9ca]/70 flex items-center justify-between text-xs font-bold text-[#0f4a38]">
-                  <span>Explorer (connexion au moment de réserver)</span>
+                <div className="mt-4 pt-3 border-t border-[#efeae0] flex items-center justify-between text-sm font-semibold text-[#124837]">
+                  <span>Parcourir les accompagnements</span>
                   <span>&rarr;</span>
                 </div>
               </div>
@@ -343,43 +297,42 @@ export function BoutiquePage() {
         </div>
       </section>
 
-      <section className="pt-6 pb-24">
+      <section className="pt-8 pb-24">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          {/* 2. BARRE DE FILTRAGE */}
-          <div className="relative md:sticky md:top-[84px] z-30 bg-white/95 backdrop-blur-md border border-[#dfd9ca] rounded-2xl md:rounded-[26px] p-3 md:px-4 md:py-3 mb-10 md:mb-14 shadow-sm">
+          {/* 2. BARRE DE FILTRAGE SIMPLE ET LISIBLE */}
+          <div className="relative md:sticky md:top-[94px] z-30 bg-[#fcfbf8]/95 backdrop-blur-md border border-[#e4ded0] rounded-2xl md:rounded-full p-3 md:px-4 md:py-2.5 mb-12 shadow-[0_6px_24px_rgba(24,34,30,0.04)]">
             {/* Desktop */}
-            <div className="hidden md:flex items-center justify-between gap-2.5">
+            <div className="hidden md:flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => selectFilter("all")}
-                  className={`px-4 py-2 rounded-full text-xs lg:text-sm font-semibold border transition-all cursor-pointer ${
+                  className={`px-4.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
                     activeFilter === "all"
-                      ? "bg-[#0f4a38] text-white border-[#0f4a38] shadow-sm"
-                      : "bg-[#fbf9f4] text-[#141f1b] border-[#dfd9ca] hover:border-[#b89961]"
+                      ? "bg-[#124837] text-white border-[#124837]"
+                      : "bg-white text-[#24302c] border-[#dcd5c5] hover:border-[#bfa36f]"
                   }`}
                 >
-                  Tout le catalogue
+                  Tout voir
                 </button>
                 <button
                   type="button"
                   onClick={() => selectFilter("sans-compte")}
-                  className={`px-4 py-2 rounded-full text-xs lg:text-sm font-semibold border inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-4.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
                     activeFilter === "sans-compte"
-                      ? "bg-[#9e7d43] text-white border-[#9e7d43] shadow-sm"
-                      : "bg-[#fbf9f4] text-[#9e7d43] border-[#dfd9ca] hover:border-[#b89961]"
+                      ? "bg-[#96763f] text-white border-[#96763f]"
+                      : "bg-white text-[#96763f] border-[#dcd5c5] hover:border-[#bfa36f]"
                   }`}
                 >
-                  <Unlock className="w-3.5 h-3.5" />
-                  iBooks &amp; Guides
+                  Guides numériques
                 </button>
                 <button
                   type="button"
                   onClick={() => selectFilter("particuliers")}
-                  className={`px-4 py-2 rounded-full text-xs lg:text-sm font-semibold border transition-all cursor-pointer ${
+                  className={`px-4.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
                     activeFilter === "particuliers"
-                      ? "bg-[#0f4a38] text-white border-[#0f4a38] shadow-sm"
-                      : "bg-[#fbf9f4] text-[#0f4a38] border-[#dfd9ca] hover:border-[#b89961]"
+                      ? "bg-[#124837] text-white border-[#124837]"
+                      : "bg-white text-[#124837] border-[#dcd5c5] hover:border-[#bfa36f]"
                   }`}
                 >
                   Particuliers
@@ -388,10 +341,10 @@ export function BoutiquePage() {
                   <button
                     type="button"
                     onClick={() => selectFilter("entreprises")}
-                    className={`px-4 py-2 rounded-full text-xs lg:text-sm font-semibold border transition-all cursor-pointer ${
+                    className={`px-4.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
                       activeFilter === "entreprises"
-                        ? "bg-[#452e57] text-white border-[#452e57] shadow-sm"
-                        : "bg-[#fbf9f4] text-[#452e57] border-[#dfd9ca] hover:border-[#b89961]"
+                        ? "bg-[#463256] text-white border-[#463256]"
+                        : "bg-white text-[#463256] border-[#dcd5c5] hover:border-[#463256]/50"
                     }`}
                   >
                     Entreprises
@@ -403,40 +356,51 @@ export function BoutiquePage() {
                 <button
                   type="button"
                   onClick={() => setDesktopMenuOpen((o) => !o)}
-                  className={`px-4 py-2 rounded-full text-xs lg:text-sm font-semibold border inline-flex items-center gap-2 transition-all cursor-pointer ${
-                    ["ibooks", "retraites", "coaching", "ateliers"].includes(activeFilter)
-                      ? "bg-[#0f4a38] text-white border-[#0f4a38]"
-                      : "bg-white text-[#141f1b] border-[#b89961]"
+                  className={`px-4.5 py-2 rounded-full text-sm font-semibold border inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                    ["ibooks", "retraites", "coaching", "ateliers"].includes(
+                      activeFilter
+                    )
+                      ? "bg-[#124837] text-white border-[#124837]"
+                      : "bg-white text-[#24302c] border-[#dcd5c5] hover:border-[#bfa36f]"
                   }`}
                 >
                   <span>
-                    {["ibooks", "retraites", "coaching", "ateliers"].includes(activeFilter)
+                    {["ibooks", "retraites", "coaching", "ateliers"].includes(
+                      activeFilter
+                    )
                       ? FILTER_LABELS[activeFilter]
-                      : "Par thématique"}
+                      : "Filtrer par thème"}
                   </span>
                   <ChevronDown
-                    className={`w-4 h-4 transition-transform ${desktopMenuOpen ? "rotate-180" : ""}`}
+                    className={`w-4 h-4 transition-transform ${
+                      desktopMenuOpen ? "rotate-180" : ""
+                    }`}
                   />
                 </button>
 
                 {desktopMenuOpen && (
-                  <div className="absolute right-0 top-[calc(100%+10px)] min-w-[260px] bg-white border border-[#dfd9ca] border-t-2 border-t-[#b89961] rounded-2xl shadow-xl p-2 flex flex-col gap-1 z-40">
-                    {(["ibooks", "retraites", "coaching", "ateliers"] as ExtendedFilterKey[]).map(
-                      (key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => selectFilter(key)}
-                          className={`text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                            activeFilter === key
-                              ? "bg-[#0f4a38] text-white"
-                              : "text-[#141f1b] hover:bg-[#f7f4ec] hover:text-[#0f4a38]"
-                          }`}
-                        >
-                          {FILTER_LABELS[key]}
-                        </button>
-                      )
-                    )}
+                  <div className="absolute right-0 top-[calc(100%+10px)] min-w-[250px] bg-white border border-[#e4ded0] rounded-2xl shadow-[0_12px_36px_rgba(24,34,30,0.1)] p-2 flex flex-col gap-1 z-40">
+                    {(
+                      [
+                        "ibooks",
+                        "retraites",
+                        "coaching",
+                        "ateliers",
+                      ] as ExtendedFilterKey[]
+                    ).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => selectFilter(key)}
+                        className={`text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                          activeFilter === key
+                            ? "bg-[#124837] text-white"
+                            : "text-[#18221e] hover:bg-[#f5f1e8]"
+                        }`}
+                      >
+                        {FILTER_LABELS[key]}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
@@ -447,26 +411,29 @@ export function BoutiquePage() {
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((o) => !o)}
-                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#fbf9f4] border border-[#b89961] rounded-xl text-sm"
+                className="w-full flex items-center justify-between gap-2 px-4 py-2.5 bg-white border border-[#dcd5c5] rounded-xl text-[15px]"
               >
-                <span className="inline-flex items-center gap-2 text-[#0f4a38]">
-                  <SlidersHorizontal className="w-4 h-4" />
-                  <span className="text-[#52605b] font-semibold">Filtrer :</span>
+                <span>
+                  <span className="text-[#5b6963]">Afficher : </span>
                   <strong
                     className={
-                      activeFilter === "entreprises" ? "text-[#452e57]" : "text-[#0f4a38]"
+                      activeFilter === "entreprises"
+                        ? "text-[#463256]"
+                        : "text-[#124837]"
                     }
                   >
                     {FILTER_LABELS[activeFilter]}
                   </strong>
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 transition-transform ${mobileMenuOpen ? "rotate-180" : ""}`}
+                  className={`w-4 h-4 transition-transform ${
+                    mobileMenuOpen ? "rotate-180" : ""
+                  }`}
                 />
               </button>
 
               {mobileMenuOpen && (
-                <div className="mt-2 p-2 bg-white border border-[#dfd9ca] rounded-xl flex flex-col gap-1">
+                <div className="mt-2 p-2 bg-white border border-[#e4ded0] rounded-xl flex flex-col gap-1">
                   {(
                     [
                       "all",
@@ -479,88 +446,93 @@ export function BoutiquePage() {
                       key={key}
                       type="button"
                       onClick={() => selectFilter(key)}
-                      className={`text-left px-3 py-2.5 rounded-lg text-sm font-semibold cursor-pointer ${
+                      className={`text-left px-3.5 py-2.5 rounded-lg text-[15px] font-medium cursor-pointer ${
                         activeFilter === key
                           ? key === "entreprises"
-                            ? "bg-[#452e57] text-white"
+                            ? "bg-[#463256] text-white"
                             : key === "sans-compte"
-                            ? "bg-[#9e7d43] text-white"
-                            : "bg-[#0f4a38] text-white"
-                          : key === "entreprises"
-                          ? "text-[#452e57]"
-                          : "text-[#141f1b]"
+                            ? "bg-[#96763f] text-white"
+                            : "bg-[#124837] text-white"
+                          : "text-[#18221e]"
                       }`}
                     >
                       {FILTER_LABELS[key]}
                     </button>
                   ))}
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#9e7d43] px-3 pt-2 pb-1">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#96763f] px-3.5 pt-2 pb-1">
                     Par thématique
                   </div>
-                  {(["ibooks", "retraites", "coaching", "ateliers"] as ExtendedFilterKey[]).map(
-                    (key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => selectFilter(key)}
-                        className={`text-left px-3 py-2.5 rounded-lg text-sm font-semibold cursor-pointer ${
-                          activeFilter === key ? "bg-[#0f4a38] text-white" : "text-[#141f1b]"
-                        }`}
-                      >
-                        {FILTER_LABELS[key]}
-                      </button>
-                    )
-                  )}
+                  {(
+                    [
+                      "ibooks",
+                      "retraites",
+                      "coaching",
+                      "ateliers",
+                    ] as ExtendedFilterKey[]
+                  ).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => selectFilter(key)}
+                      className={`text-left px-3.5 py-2.5 rounded-lg text-[15px] font-medium cursor-pointer ${
+                        activeFilter === key
+                          ? "bg-[#124837] text-white"
+                          : "text-[#18221e]"
+                      }`}
+                    >
+                      {FILTER_LABELS[key]}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           </div>
 
           {loadingProducts ? (
-            <div className="py-16 text-center text-sm text-[#52605b]">
-              Chargement des offres depuis la base de données...
+            <div className="py-16 text-center text-[15px] text-[#5b6963]">
+              Chargement du catalogue...
             </div>
           ) : dbSections.length === 0 ? (
-            <div className="bg-[#fbf9f4] border border-[#dfd9ca] rounded-[22px] p-10 text-center space-y-3">
-              <p className="font-heading text-lg font-bold text-[#0f4a38]">
-                Aucun produit enregistré dans la base de données pour le moment.
-              </p>
-              <p className="text-xs sm:text-sm text-[#52605b]">
-                Connectez-vous à l’espace administrateur pour ajouter vos produits ou importer le catalogue initial.
+            <div className="bg-[#faf8f3] border border-[#e4ded0] rounded-[24px] p-10 text-center space-y-3">
+              <p className="font-heading text-xl font-medium text-[#124837]">
+                Aucune offre disponible pour le moment.
               </p>
             </div>
           ) : (
             <>
-              {/* 3. UNIVERS A : RESSOURCES NUMÉRIQUES EN ACCÈS LIBRE (SANS COMPTE) */}
+              {/* 3. GUIDES NUMÉRIQUES EN ACCÈS LIBRE */}
               {standaloneSections.length > 0 && (
-                <div className="bg-gradient-to-br from-[#fbf9f4] to-[#f6efe0] border-2 border-[#b89961] rounded-[28px] p-5 sm:p-8 mb-16 shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-6 border-b border-[#dfd9ca]">
+                <div className="bg-[#faf8f3] border border-[#dcd5c5] rounded-[28px] p-6 sm:p-9 mb-16">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-6 mb-7 border-b border-[#e4ded0]">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#9e7d43] mb-1">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        Achat direct sans connexion
+                      <span className="block text-xs font-semibold uppercase tracking-[0.16em] text-[#96763f] mb-1.5">
+                        Achat immédiat • Sans compte client
                       </span>
-                      <h2 className="font-heading text-2xl sm:text-3xl font-semibold text-[#0f4a38]">
-                        Éditions Numériques &amp; iBooks <span className="text-[#9e7d43]">Joy Food®</span>
+                      <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#124837]">
+                        Éditions Numériques &amp; iBooks{" "}
+                        <span className="text-[#96763f]">Joy Food®</span>
                       </h2>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-full bg-white border border-[#b89961] text-[#0f4a38] self-start sm:self-center">
-                      <Unlock className="w-3.5 h-3.5 text-[#9e7d43]" />
-                      Aucun compte nécessaire
+                    <span className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white border border-[#dcd5c5] text-[#33403b] self-start sm:self-auto">
+                      Téléchargement immédiat
                     </span>
                   </div>
 
                   {standaloneSections.map((section) => {
-                    const spotlights = section.items.filter((i) => i.layout === "spotlight");
-                    const rows = section.items.filter((i) => i.layout !== "spotlight");
+                    const spotlights = section.items.filter(
+                      (i) => i.layout === "spotlight"
+                    );
+                    const rows = section.items.filter(
+                      (i) => i.layout !== "spotlight"
+                    );
 
                     return (
-                      <div key={section.number} className="space-y-5">
+                      <div key={section.number} className="space-y-6">
                         {spotlights.map((item) => (
                           <SpotlightCard
                             key={item.id}
                             item={item}
-                            isLoggedIn={Boolean(user)}
+                            isHighlighted={selectedProductId === item.id}
                             justAdded={justAddedId === item.id}
                             onAdd={() => handleAddProductToCart(item)}
                           />
@@ -576,7 +548,7 @@ export function BoutiquePage() {
                                 key={item.id}
                                 item={item}
                                 compact={rows.length > 1}
-                                isLoggedIn={Boolean(user)}
+                                isHighlighted={selectedProductId === item.id}
                                 justAdded={justAddedId === item.id}
                                 onAdd={() => handleAddProductToCart(item)}
                               />
@@ -589,103 +561,80 @@ export function BoutiquePage() {
                 </div>
               )}
 
-              {/* 4. UNIVERS B : PRESTATIONS D'ACCOMPAGNEMENT */}
-              {activeFilter !== "sans-compte" && accompagnementSections.length > 0 && (
-                <div>
-                  <div className="bg-[#f7f4ec] border border-[#dfd9ca] rounded-[22px] p-5 sm:p-6 mb-12 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                      <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-[#0f4a38] mb-1">
-                        {isParticulierConnected
-                          ? "Coaching • Retraites • Pratiques neurocorporelles"
-                          : "Coaching • Retraites • Pratiques neurocorporelles • Entreprises"}
-                      </span>
-                      <h2 className="font-heading text-xl sm:text-2xl font-semibold text-[#0f4a38]">
-                        Prestations d’accompagnement sur rendez-vous
-                      </h2>
-                      <p className="text-xs sm:text-sm text-[#2f3b37] mt-1">
-                        {user
-                          ? "Vous êtes connecté : cliquez sur « Réserver » pour choisir votre créneau et renseigner les participants."
-                          : "Pour réserver un créneau et recevoir vos confirmations par e-mail et SMS, vous serez invité à vous connecter ou créer votre compte."}
-                      </p>
-                    </div>
-
-                    {!user && (
-                      <Link
-                        to="/connexion?redirect=/boutique"
-                        className="inline-flex items-center justify-center gap-2 bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-xs px-5 py-3 rounded-full border border-[#b89961] shrink-0 transition-all"
-                      >
-                        <Lock className="w-3.5 h-3.5 text-[#e5cf9e]" />
-                        Se connecter / S’inscrire
-                      </Link>
-                    )}
-                  </div>
-
+              {/* 4. ACCOMPAGNEMENTS & SOLUTIONS ENTREPRISES */}
+              {activeFilter !== "sans-compte" &&
+                accompagnementSections.length > 0 && (
                   <div className="flex flex-col gap-16 md:gap-20">
                     {accompagnementSections.map((section) => {
                       const isPlumSection = section.universe === "entreprises";
-                      const spotlights = section.items.filter((i) => i.layout === "spotlight");
-                      const features = section.items.filter((i) => i.layout === "feature");
+                      const spotlights = section.items.filter(
+                        (i) => i.layout === "spotlight"
+                      );
+                      const features = section.items.filter(
+                        (i) => i.layout === "feature"
+                      );
                       const rows = section.items.filter(
                         (i) => i.layout !== "spotlight" && i.layout !== "feature"
                       );
 
                       return (
-                        <div key={section.number} className="w-full space-y-6">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#dfd9ca]">
-                            <div className="flex items-center gap-4">
+                        <div key={section.number} className="w-full space-y-7">
+                          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#e4ded0]">
+                            <div className="flex items-baseline gap-4">
                               <span
-                                className={`w-11 h-11 rounded-2xl font-heading text-lg font-bold text-white inline-flex items-center justify-center shrink-0 border border-[#b89961] ${
-                                  isPlumSection ? "bg-[#452e57]" : "bg-[#0f4a38]"
+                                className={`font-heading text-3xl sm:text-4xl font-medium shrink-0 ${
+                                  isPlumSection
+                                    ? "text-[#463256]/75"
+                                    : "text-[#96763f]"
                                 }`}
                               >
                                 {section.number}
                               </span>
                               <div>
                                 {section.eyebrow && (
-                                  <span className="block text-[11px] font-bold tracking-[0.16em] uppercase text-[#452e57]">
+                                  <span className="block text-xs font-semibold tracking-[0.16em] uppercase text-[#463256] mb-1">
                                     {section.eyebrow}
                                   </span>
                                 )}
                                 <h3
-                                  className={`font-heading text-xl sm:text-2xl md:text-3xl font-semibold ${
-                                    isPlumSection ? "text-[#452e57]" : "text-[#0f4a38]"
+                                  className={`font-heading text-2xl sm:text-3xl font-medium ${
+                                    isPlumSection
+                                      ? "text-[#463256]"
+                                      : "text-[#124837]"
                                   }`}
                                 >
                                   {section.highlightGold && !section.title ? (
                                     <>
-                                      <span className="text-[#9e7d43]">{section.highlightGold}</span>{" "}
+                                      <span className="text-[#96763f]">
+                                        {section.highlightGold}
+                                      </span>{" "}
                                       &amp; Détox
                                     </>
                                   ) : (
                                     section.title
                                   )}
                                 </h3>
-                                <p className="text-xs sm:text-sm text-[#2f3b37] mt-0.5">
+                                <p className="text-[15px] text-[#5b6963] mt-1">
                                   {section.subtitle}
                                 </p>
                               </div>
                             </div>
 
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1 rounded-full bg-[#fbf9f4] border border-[#dfd9ca] text-[#52605b] self-start sm:self-center shrink-0">
-                              {user ? (
-                                <>
-                                  <UserCheck className="w-3.5 h-3.5 text-[#0f4a38]" />
-                                  Espace connecté
-                                </>
-                              ) : (
-                                <>
-                                  <Lock className="w-3.5 h-3.5 text-[#9e7d43]" />
-                                  Connexion requise
-                                </>
-                              )}
-                            </span>
+                            {isPlumSection && (
+                              <Link
+                                to="/demande-devis"
+                                className="inline-flex items-center px-4.5 py-2 rounded-full bg-[#f7f4fa] border border-[#463256]/25 text-sm font-semibold text-[#463256] hover:bg-[#463256] hover:text-white transition-colors self-start sm:self-auto shrink-0"
+                              >
+                                Demander un devis sur mesure &rarr;
+                              </Link>
+                            )}
                           </div>
 
                           {spotlights.map((item) => (
                             <SpotlightCard
                               key={item.id}
                               item={item}
-                              isLoggedIn={Boolean(user)}
+                              isHighlighted={selectedProductId === item.id}
                               justAdded={justAddedId === item.id}
                               onAdd={() => handleAddProductToCart(item)}
                             />
@@ -698,7 +647,7 @@ export function BoutiquePage() {
                                   key={item.id}
                                   item={item}
                                   compact
-                                  isLoggedIn={Boolean(user)}
+                                  isHighlighted={selectedProductId === item.id}
                                   justAdded={justAddedId === item.id}
                                   onAdd={() => handleAddProductToCart(item)}
                                 />
@@ -717,7 +666,7 @@ export function BoutiquePage() {
                                   key={item.id}
                                   item={item}
                                   compact={rows.length > 1}
-                                  isLoggedIn={Boolean(user)}
+                                  isHighlighted={selectedProductId === item.id}
                                   justAdded={justAddedId === item.id}
                                   onAdd={() => handleAddProductToCart(item)}
                                 />
@@ -728,13 +677,13 @@ export function BoutiquePage() {
                       );
                     })}
                   </div>
-                </div>
-              )}
+                )}
             </>
           )}
 
-          <div className="bg-[#fbf9f4] border border-[#dfd9ca] border-l-4 border-l-[#b89961] rounded-[22px] p-6 mt-14 text-sm text-[#141f1b]">
-            <strong>* Informations tarifaires :</strong> Les durées et tarifs mentionnés sont indicatifs et peuvent être adaptés selon le format (présentiel à La Réunion, Île Maurice ou visioconférence) et la taille de votre groupe.
+          <div className="bg-[#faf8f3] border border-[#e4ded0] border-l-3 border-l-[#bfa36f] rounded-2xl p-6 mt-16 text-[15px] text-[#33403b] leading-relaxed">
+            <strong className="text-[#18221e]">* Informations pratiques :</strong>{" "}
+            les durées et tarifs mentionnés sont indicatifs et peuvent être adaptés selon le format choisi (présentiel à La Réunion, à l’Île Maurice ou en visioconférence) et la taille de votre groupe.
           </div>
         </div>
       </section>
@@ -745,14 +694,14 @@ export function BoutiquePage() {
 function BadgePill({ badge }: { badge: NonNullable<CatalogItem["badge"]> }) {
   const styles =
     badge.variant === "plum"
-      ? "bg-[#452e57] text-white"
+      ? "bg-[#463256] text-white"
       : badge.variant === "green"
-      ? "bg-[#0f4a38] text-white"
-      : "bg-[#e5cf9e] text-[#141f1b] border border-[#b89961]";
+      ? "bg-[#124837] text-white"
+      : "bg-[#f5ebd6] text-[#18221e] border border-[#dcd5c5]";
 
   return (
     <span
-      className={`inline-flex items-center text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shrink-0 ${styles}`}
+      className={`inline-flex items-center text-xs font-semibold px-3 py-0.5 rounded-full shrink-0 ${styles}`}
     >
       {badge.text}
     </span>
@@ -761,52 +710,64 @@ function BadgePill({ badge }: { badge: NonNullable<CatalogItem["badge"]> }) {
 
 function ItemActionButton({
   item,
-  isLoggedIn,
   justAdded,
   onAdd,
-  compact = false,
 }: {
   item: CatalogItem;
-  isLoggedIn: boolean;
   justAdded: boolean;
   onAdd: () => void;
-  compact?: boolean;
 }) {
-  const isPlum = item.universe === "entreprises";
+  const isPlum =
+    item.universe === "entreprises" ||
+    (item.categories.includes("entreprises") && item.universe !== "particuliers");
+  const detailHref = getProductDetailUrl(item);
 
   if (isStandaloneProduct(item)) {
-    const buyHref = `/paiement?offer=${encodeURIComponent(item.title)}`;
     return (
-      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+      <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
         <button
           type="button"
           onClick={onAdd}
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 font-bold text-xs px-4 py-2.5 rounded-full border transition-all cursor-pointer ${
+          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 font-semibold text-sm px-4.5 py-2.5 rounded-full border transition-colors cursor-pointer ${
             justAdded
-              ? "bg-[#f7f4ec] text-[#0f4a38] border-[#0f4a38]"
-              : "bg-white hover:bg-[#fbf9f4] text-[#0f4a38] border-[#b89961]"
+              ? "bg-[#f5f1e8] text-[#124837] border-[#124837]"
+              : "bg-white hover:bg-[#faf8f3] text-[#124837] border-[#dcd5c5]"
           }`}
         >
           {justAdded ? (
             <>
-              <Check className="w-3.5 h-3.5" />
+              <Check className="w-4 h-4" />
               Ajouté
             </>
           ) : (
-            <>
-              <ShoppingBag className="w-3.5 h-3.5 text-[#9e7d43]" />
-              Panier
-            </>
+            "+ Panier"
           )}
         </button>
 
         <Link
-          to={buyHref}
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-xs sm:text-sm ${
-            compact ? "px-4.5 py-2.5" : "px-5 py-2.5"
-          } rounded-full transition-all shrink-0`}
+          to={detailHref}
+          className="flex-1 sm:flex-initial inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-2.5 rounded-full transition-colors shrink-0"
         >
-          Acheter &rarr;
+          Voir le détail &rarr;
+        </Link>
+      </div>
+    );
+  }
+
+  if (isPlum) {
+    return (
+      <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+        <Link
+          to={detailHref}
+          className="flex-1 sm:flex-initial inline-flex items-center justify-center bg-white hover:bg-[#f7f4fa] text-[#463256] font-semibold text-sm px-4 py-2.5 rounded-full border border-[#dcd5c5] transition-colors"
+        >
+          Détail
+        </Link>
+        <Link
+          to={`/demande-devis?offer=${encodeURIComponent(item.id)}`}
+          className="flex-1 sm:flex-initial inline-flex items-center justify-center bg-[#463256] hover:bg-[#332340] text-white font-semibold text-sm px-5 py-2.5 rounded-full transition-colors shrink-0"
+        >
+          Demander un devis &rarr;
         </Link>
       </div>
     );
@@ -814,28 +775,22 @@ function ItemActionButton({
 
   return (
     <Link
-      to={getAccompagnementDestination(item, isLoggedIn)}
-      className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-white font-bold text-xs sm:text-sm ${
-        compact ? "px-5 py-2.5" : "px-6 py-2.5"
-      } rounded-full transition-all shrink-0 ${
-        isPlum ? "bg-[#452e57] hover:bg-[#311f3f]" : "bg-[#0f4a38] hover:bg-[#093124]"
-      }`}
+      to={detailHref}
+      className="w-full sm:w-auto inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5.5 py-2.5 rounded-full transition-colors shrink-0"
     >
-      {!isLoggedIn && <Lock className="w-3.5 h-3.5 opacity-85" />}
-      <span>{item.ctaLabel} &rarr;</span>
+      Voir le détail &rarr;
     </Link>
   );
 }
 
-/* CARTE SPOTLIGHT : Image pleine hauteur collée à gauche sans aucun espace */
 function SpotlightCard({
   item,
-  isLoggedIn,
+  isHighlighted = false,
   justAdded,
   onAdd,
 }: {
   item: CatalogItem;
-  isLoggedIn: boolean;
+  isHighlighted?: boolean;
   justAdded: boolean;
   onAdd: () => void;
 }) {
@@ -843,37 +798,47 @@ function SpotlightCard({
 
   return (
     <article
-      className={`group rounded-[24px] overflow-hidden border-2 shadow-sm hover:shadow-md transition-all ${
+      id={`product-${item.id}`}
+      className={`group scroll-mt-[168px] rounded-[24px] overflow-hidden border transition-all ${
         isPlum
-          ? "bg-gradient-to-br from-[#fbf9fc] to-[#f3edf7] border-[#452e57]"
-          : "bg-white border-[#b89961]"
+          ? "bg-white border-[#463256]/35 shadow-[0_6px_24px_rgba(70,50,86,0.05)]"
+          : "bg-white border-[#dcd5c5] shadow-[0_6px_24px_rgba(24,34,30,0.04)]"
+      } ${
+        isHighlighted
+          ? isPlum
+            ? "ring-3 ring-[#463256]/25"
+            : "ring-3 ring-[#bfa36f]/45"
+          : "hover:border-[#bfa36f]"
       }`}
     >
       {item.ribbon && (
         <div
-          className={`text-center text-[11px] font-bold tracking-[0.16em] uppercase py-1.5 px-4 text-[#e5cf9e] ${
-            isPlum ? "bg-[#452e57]" : "bg-[#0f4a38]"
+          className={`text-center text-xs font-semibold tracking-[0.14em] uppercase py-1.5 px-4 text-[#ead9b5] ${
+            isPlum ? "bg-[#463256]" : "bg-[#124837]"
           }`}
         >
           {item.ribbon}
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] lg:grid-cols-[320px_1fr] items-stretch">
-        <div className="relative w-full h-[220px] md:h-auto md:min-h-[240px] overflow-hidden bg-[#f7f4ec]">
+      <div className="grid grid-cols-1 md:grid-cols-[290px_1fr] lg:grid-cols-[330px_1fr] items-stretch">
+        <Link
+          to={getProductDetailUrl(item)}
+          className="relative w-full h-[220px] md:h-auto md:min-h-[240px] overflow-hidden bg-[#f5f1e8] block"
+        >
           <img
             src={item.image}
             alt={item.title}
             className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
           />
-        </div>
+        </Link>
 
-        <div className="p-6 sm:p-7 lg:px-8 lg:py-6 flex flex-col justify-between">
+        <div className="p-6 sm:p-8 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
               <span
-                className={`text-[11px] font-bold tracking-wider uppercase ${
-                  isPlum ? "text-[#452e57]" : "text-[#9e7d43]"
+                className={`text-xs font-semibold tracking-wider uppercase ${
+                  isPlum ? "text-[#463256]" : "text-[#96763f]"
                 }`}
               >
                 {item.tag}
@@ -882,33 +847,33 @@ function SpotlightCard({
             </div>
 
             <h3
-              className={`font-heading text-xl sm:text-2xl font-bold mb-2 ${
-                isPlum ? "text-[#452e57]" : "text-[#0f4a38]"
+              className={`font-heading text-2xl font-medium mb-2.5 ${
+                isPlum ? "text-[#463256]" : "text-[#124837]"
               }`}
             >
-              {item.title}{" "}
-              {item.highlightGold && (
-                <span className="text-[#9e7d43]">{item.highlightGold}</span>
-              )}
+              <Link to={getProductDetailUrl(item)} className="hover:underline">
+                {renderTitleWithGold(item.title, item.highlightGold)}
+              </Link>
             </h3>
-            <p className="text-sm text-[#141f1b] leading-relaxed">{item.description}</p>
+            <p className="text-[15px] text-[#33403b] leading-relaxed">
+              {item.description}
+            </p>
           </div>
 
-          <div className="mt-5 pt-4 border-t border-[#dfd9ca] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mt-6 pt-4 border-t border-[#efeae0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-baseline gap-2.5">
               <span
-                className={`font-heading text-2xl sm:text-3xl font-bold ${
-                  isPlum ? "text-[#452e57]" : "text-[#0f4a38]"
+                className={`font-heading text-2xl sm:text-3xl font-semibold ${
+                  isPlum ? "text-[#463256]" : "text-[#124837]"
                 }`}
               >
                 {item.price}
               </span>
-              <span className="text-xs font-semibold text-[#52605b]">{item.priceNote}</span>
+              <span className="text-sm text-[#5b6963]">{item.priceNote}</span>
             </div>
 
             <ItemActionButton
               item={item}
-              isLoggedIn={isLoggedIn}
               justAdded={justAdded}
               onAdd={onAdd}
             />
@@ -919,17 +884,16 @@ function SpotlightCard({
   );
 }
 
-/* CARTE ÉDITORIALE UNIFIÉE : Image pleine hauteur bord à bord à gauche sans espace */
 function EditorialCard({
   item,
   compact = false,
-  isLoggedIn,
+  isHighlighted = false,
   justAdded,
   onAdd,
 }: {
   item: CatalogItem;
   compact?: boolean;
-  isLoggedIn: boolean;
+  isHighlighted?: boolean;
   justAdded: boolean;
   onAdd: () => void;
 }) {
@@ -937,31 +901,36 @@ function EditorialCard({
 
   return (
     <article
-      className={`group bg-white border border-[#dfd9ca] hover:border-[#b89961] rounded-[24px] overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col sm:grid ${
+      id={`product-${item.id}`}
+      className={`group scroll-mt-[168px] bg-white border rounded-[24px] overflow-hidden shadow-[0_6px_24px_rgba(24,34,30,0.04)] transition-all flex flex-col sm:grid ${
+        isHighlighted
+          ? isPlum
+            ? "border-[#463256] ring-3 ring-[#463256]/20"
+            : "border-[#96763f] ring-3 ring-[#bfa36f]/35"
+          : "border-[#e4ded0] hover:border-[#bfa36f]"
+      } ${
         compact
-          ? "sm:grid-cols-[180px_1fr]"
+          ? "sm:grid-cols-[190px_1fr]"
           : "sm:grid-cols-[240px_1fr] lg:grid-cols-[270px_1fr]"
       } items-stretch`}
     >
-      <div className="relative w-full h-[200px] sm:h-auto sm:min-h-[215px] overflow-hidden bg-[#f7f4ec]">
+      <Link
+        to={getProductDetailUrl(item)}
+        className="relative w-full h-[200px] sm:h-auto sm:min-h-[220px] overflow-hidden bg-[#f5f1e8] block"
+      >
         <img
           src={item.image}
           alt={item.title}
           className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
         />
-        <span
-          className={`absolute top-0 left-0 bottom-0 w-1 ${
-            isPlum ? "bg-[#452e57]" : "bg-[#b89961]/70"
-          }`}
-        />
-      </div>
+      </Link>
 
-      <div className="p-5 sm:p-6 flex flex-col justify-between min-w-0">
+      <div className="p-6 flex flex-col justify-between min-w-0">
         <div>
           <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
             <span
-              className={`text-[11px] font-bold tracking-wider uppercase ${
-                isPlum ? "text-[#452e57]" : "text-[#9e7d43]"
+              className={`text-xs font-semibold tracking-wider uppercase ${
+                isPlum ? "text-[#463256]" : "text-[#96763f]"
               }`}
             >
               {item.tag}
@@ -970,44 +939,37 @@ function EditorialCard({
           </div>
 
           <h3
-            className={`font-heading text-lg sm:text-xl font-bold leading-snug mb-2 ${
-              isPlum ? "text-[#452e57]" : "text-[#0f4a38]"
+            className={`font-heading text-xl font-medium leading-snug mb-2 ${
+              isPlum ? "text-[#463256]" : "text-[#124837]"
             }`}
           >
-            {item.title}{" "}
-            {item.highlightGold && !item.title.includes(item.highlightGold) && (
-              <span className="text-[#9e7d43]">{item.highlightGold}</span>
-            )}
+            <Link to={getProductDetailUrl(item)} className="hover:underline">
+              {renderTitleWithGold(item.title, item.highlightGold)}
+            </Link>
           </h3>
 
-          <p className="text-xs sm:text-sm text-[#2f3b37] leading-relaxed">
+          <p className="text-[15px] text-[#33403b] leading-relaxed">
             {item.description}
           </p>
         </div>
 
-        <div className="mt-4 pt-3.5 border-t border-[#dfd9ca] flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-5 pt-4 border-t border-[#efeae0] flex flex-wrap items-center justify-between gap-3">
           <div>
             <span
-              className={`block font-heading text-xl sm:text-2xl font-bold leading-tight ${
-                isPlum ? "text-[#452e57]" : "text-[#0f4a38]"
+              className={`block font-heading text-xl sm:text-2xl font-semibold leading-tight ${
+                isPlum ? "text-[#463256]" : "text-[#124837]"
               }`}
             >
               {item.price}
             </span>
             {item.priceNote && (
-              <span className="block text-[11px] font-semibold text-[#52605b]">
+              <span className="block text-xs text-[#5b6963] mt-0.5">
                 {item.priceNote}
               </span>
             )}
           </div>
 
-          <ItemActionButton
-            item={item}
-            isLoggedIn={isLoggedIn}
-            justAdded={justAdded}
-            onAdd={onAdd}
-            compact
-          />
+          <ItemActionButton item={item} justAdded={justAdded} onAdd={onAdd} />
         </div>
       </div>
     </article>

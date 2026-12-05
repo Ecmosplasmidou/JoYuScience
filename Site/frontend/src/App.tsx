@@ -9,6 +9,8 @@ import { ParticuliersPage } from "./pages/ParticuliersPage";
 import { EntreprisesPage } from "./pages/EntreprisesPage";
 import { ConfirmationDevisPage } from "./pages/ConfirmationDevisPage";
 import { BoutiquePage } from "./pages/BoutiquePage";
+import { ProductDetailPage } from "./pages/ProductDetailPage";
+import { DemandeDevisPage } from "./pages/DemandeDevisPage";
 import { MethodePage } from "./pages/MethodePage";
 import { AProposPage } from "./pages/AProposPage";
 import { ReservationPage } from "./pages/ReservationPage";
@@ -49,7 +51,9 @@ export function App() {
                 <Route path="/particuliers" element={<ParticuliersPage />} />
                 <Route path="/entreprises" element={<EntreprisesPage />} />
                 <Route path="/confirmation-devis" element={<ConfirmationDevisPage />} />
+                <Route path="/demande-devis" element={<DemandeDevisPage />} />
                 <Route path="/boutique" element={<BoutiquePage />} />
+                <Route path="/boutique/:productId" element={<ProductDetailPage />} />
                 <Route path="/methode" element={<MethodePage />} />
                 <Route path="/a-propos" element={<AProposPage />} />
                 <Route path="/reservation" element={<ReservationPage />} />

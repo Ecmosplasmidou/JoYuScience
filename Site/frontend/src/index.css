@@ -1,37 +1,37 @@
 @import "tailwindcss";
 
 @theme {
-  --color-joyu-green: #0f4a38;
-  --color-joyu-green-dark: #093124;
-  --color-joyu-plum: #452e57;
-  --color-joyu-plum-dark: #311f3f;
-  --color-joyu-gold: #9e7d43;
-  --color-joyu-gold-bright: #b89961;
-  --color-joyu-gold-light: #e5cf9e;
-  --color-joyu-ivory: #f7f4ec;
-  --color-joyu-cashmere: #fbf9f4;
-  --color-joyu-border: #dfd9ca;
-  --color-joyu-dark: #141f1b;
-  --color-joyu-body: #2f3b37;
-  --color-joyu-muted: #52605b;
+  --color-joyu-green: #124837;
+  --color-joyu-green-dark: #0b3326;
+  --color-joyu-plum: #463256;
+  --color-joyu-plum-dark: #332340;
+  --color-joyu-gold: #96763f;
+  --color-joyu-gold-bright: #bfa36f;
+  --color-joyu-gold-light: #ead9b5;
+  --color-joyu-ivory: #f5f1e8;
+  --color-joyu-cashmere: #faf8f3;
+  --color-joyu-border: #e4ded0;
+  --color-joyu-dark: #18221e;
+  --color-joyu-body: #33403b;
+  --color-joyu-muted: #5b6963;
 
-  --color-background: #ffffff;
-  --color-foreground: #141f1b;
+  --color-background: #fcfbf8;
+  --color-foreground: #18221e;
   --color-card: #ffffff;
-  --color-card-foreground: #141f1b;
+  --color-card-foreground: #18221e;
   --color-popover: #ffffff;
-  --color-popover-foreground: #141f1b;
-  --color-primary: #0f4a38;
+  --color-popover-foreground: #18221e;
+  --color-primary: #124837;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #f7f4ec;
-  --color-secondary-foreground: #141f1b;
-  --color-muted: #f7f4ec;
-  --color-muted-foreground: #52605b;
-  --color-accent: #f7f4ec;
-  --color-accent-foreground: #0f4a38;
-  --color-border: #dfd9ca;
-  --color-input: #dfd9ca;
-  --color-ring: #0f4a38;
+  --color-secondary: #f5f1e8;
+  --color-secondary-foreground: #18221e;
+  --color-muted: #f5f1e8;
+  --color-muted-foreground: #5b6963;
+  --color-accent: #f5f1e8;
+  --color-accent-foreground: #124837;
+  --color-border: #e4ded0;
+  --color-input: #dcd5c5;
+  --color-ring: #124837;
 
   --font-heading: 'Playfair Display', Georgia, 'Times New Roman', serif;
   --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -43,31 +43,42 @@
 
 html {
   scroll-behavior: smooth;
+  font-size: 16px;
 }
 
 body {
   font-family: var(--font-sans);
-  background-color: #ffffff;
-  background-image:
-    radial-gradient(circle at 10% 12%, rgba(247, 244, 236, 0.8) 0%, rgba(255, 255, 255, 0) 45%),
-    radial-gradient(circle at 90% 40%, rgba(247, 244, 236, 0.65) 0%, rgba(255, 255, 255, 0) 50%);
-  background-attachment: fixed;
+  background-color: #fcfbf8;
   color: var(--color-joyu-dark);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
 }
 
 .font-heading {
   font-family: var(--font-heading);
+  letter-spacing: -0.01em;
+}
+
+/* Focus accessible et doux pour tous les utilisateurs */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #bfa36f;
+  outline-offset: 2px;
 }
 
 .no-scrollbar::-webkit-scrollbar {
-  height: 5px;
+  height: 6px;
 }
 .no-scrollbar::-webkit-scrollbar-track {
-  background: #f7f4ec;
+  background: #f5f1e8;
   border-radius: 9999px;
 }
 .no-scrollbar::-webkit-scrollbar-thumb {
-  background: #b89961;
+  background: #c7b083;
   border-radius: 9999px;
 }

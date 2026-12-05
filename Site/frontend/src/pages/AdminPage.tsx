@@ -34,8 +34,18 @@ import {
 import { auth, db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { CATALOG_SECTIONS } from "../data/catalog";
+import { AdminCalendarManager } from "../components/sections/AdminCalendarManager";
+import {
+  formatDateFrShort,
+  syncPublicBusyInterval,
+  toDateKey,
+} from "../lib/calendarEngine";
+import {
+  detectNotificationKind,
+  sendPersonalizedEmails,
+} from "../lib/emailNotifications";
 
-const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL)
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "")
   .trim()
   .toLowerCase();
 
@@ -76,7 +86,7 @@ const AVAILABLE_CATEGORIES: Array<{
   },
 ];
 
-type AdminTab = "orders" | "bookings" | "approvals" | "clients" | "catalog";
+type AdminTab = "agenda" | "bookings" | "orders" | "approvals" | "clients" | "catalog";
 type OrderCategoryFilter = "all" | "particuliers" | "entreprises" | "ibooks";
 type ClientRoleFilter = "all" | "particulier" | "entreprise";
 
@@ -139,7 +149,7 @@ function readLocalImageAsDataUrl(file: File): Promise<string> {
 
 export function AdminPage() {
   const { user, loading } = useAuth();
-  const [tab, setTab] = useState<AdminTab>("orders");
+  const [tab, setTab] = useState<AdminTab>("agenda");
 
   // Références pour le défilement automatique vers la zone de modification
   const catalogFormRef = useRef<HTMLFormElement | null>(null);
@@ -164,6 +174,11 @@ export function AdminPage() {
   const [quotes, setQuotes] = useState<Array<Record<string, any>>>([]);
   const [usersList, setUsersList] = useState<Array<Record<string, any>>>([]);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductDoc[]>([]);
+
+  // Édition de dates B2B (déclaré en haut du composant pour respecter les Rules of Hooks)
+  const [b2bDateEdits, setB2bDateEdits] = useState<
+    Record<string, { start: string; end: string }>
+  >({});
 
   // Sélection produit existant ou nouveau
   const [selectedProductToEditId, setSelectedProductToEditId] = useState<string>("__new__");
@@ -526,6 +541,106 @@ export function AdminPage() {
     );
   };
 
+  const handleBookingDecision = async (
+    booking: Record<string, any>,
+    decision: "accepted" | "rejected",
+    customDates?: { startDateKey: string; endDateKey: string; allDay: boolean }
+  ) => {
+    const startKey =
+      customDates?.startDateKey ||
+      String(booking.dateKey || "") ||
+      (booking.dateISO ? toDateKey(new Date(String(booking.dateISO))) : toDateKey(new Date()));
+    const endKey = customDates?.endDateKey || String(booking.endDateKey || startKey);
+    const isAllDay =
+      customDates?.allDay ??
+      Boolean(booking.allDay || booking.isMultiDay || startKey !== endKey);
+
+    const updatedSlotLabel = customDates
+      ? startKey === endKey
+        ? formatDateFrShort(startKey)
+        : `Du ${formatDateFrShort(startKey)} au ${formatDateFrShort(endKey)}`
+      : booking.slotLabel;
+
+    await updateDoc(doc(db, "bookings", String(booking.id)), {
+      status: decision,
+      dateKey: startKey,
+      endDateKey: endKey,
+      allDay: isAllDay,
+      isMultiDay: startKey !== endKey || isAllDay,
+      slotLabel: updatedSlotLabel,
+      reviewedAt: serverTimestamp(),
+    });
+
+    if (booking.quoteId) {
+      try {
+        await updateDoc(doc(db, "b2b_quotes", String(booking.quoteId)), {
+          status: decision,
+          startDateKey: startKey,
+          endDateKey: endKey,
+          slotLabel: updatedSlotLabel,
+          reviewedAt: serverTimestamp(),
+        });
+      } catch {
+        // Devis déjà supprimé ou absent
+      }
+    }
+
+    const isB2B =
+      booking.paymentMethod === "devis_b2b" ||
+      booking.bookingType === "entreprise" ||
+      Boolean(booking.siret);
+
+    await syncPublicBusyInterval({
+      id: String(booking.id),
+      startDate: startKey,
+      endDate: endKey,
+      allDay: isAllDay,
+      blockedStartTime: isAllDay
+        ? undefined
+        : String(booking.blockedStartTime || booking.clientStartTime || "09:00"),
+      blockedEndTime: isAllDay
+        ? undefined
+        : String(booking.blockedEndTime || booking.clientEndTime || "10:30"),
+      clientStartTime: booking.clientStartTime ? String(booking.clientStartTime) : undefined,
+      clientEndTime: booking.clientEndTime ? String(booking.clientEndTime) : undefined,
+      status: decision,
+      source: isB2B ? "entreprise" : "particulier",
+      title: String(booking.offerTitle || "Rendez-vous"),
+    });
+
+    // Notification par e-mail lors de l'acceptation d'un rendez-vous ou d'un devis B2B
+    if (decision === "accepted" && booking.customerEmail) {
+      const kind = detectNotificationKind({
+        isEntreprise: isB2B,
+        categories: Array.isArray(booking.categories) ? booking.categories : [],
+        title: String(booking.offerTitle || ""),
+      });
+
+      await sendPersonalizedEmails({
+        kind,
+        recipient: {
+          email: String(booking.customerEmail),
+          firstName: booking.participantFirstName || undefined,
+          lastName: booking.participantLastName || undefined,
+          fullName: String(booking.customerName || ""),
+        },
+        extraParticipants: Array.isArray(booking.participants) ? booking.participants : [],
+        companyName: booking.companyName ? String(booking.companyName) : undefined,
+        offerTitle: String(booking.offerTitle || "Prestation JoYu Science"),
+        quoteNumber: booking.quoteNumber ? String(booking.quoteNumber) : undefined,
+        bookingRef: String(booking.id).slice(0, 8).toUpperCase(),
+        slotLabel: String(updatedSlotLabel || ""),
+        dateKey: startKey,
+        amountLabel:
+          Number(booking.amount || 0) > 0
+            ? `${Number(booking.amount).toFixed(2).replace(".", ",")} € ${isB2B ? "HT" : "TTC"}`
+            : undefined,
+      }).catch((err) =>
+        console.error("Erreur envoi e-mail validation rendez-vous/devis:", err)
+      );
+    }
+  };
+
   const handleDecision = async (
     reqId: string,
     targetUserId: string,
@@ -749,15 +864,15 @@ export function AdminPage() {
         <div className="flex flex-wrap gap-2.5 mb-6">
           <button
             type="button"
-            onClick={() => setTab("orders")}
+            onClick={() => setTab("agenda")}
             className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-2 border cursor-pointer ${
-              tab === "orders"
+              tab === "agenda"
                 ? "bg-[#0f4a38] text-white border-[#0f4a38]"
                 : "bg-white text-[#141f1b] border-[#dfd9ca]"
             }`}
           >
-            <ShoppingBag className="w-4 h-4" />
-            Commandes ({totalOrdersCount})
+            <Calendar className="w-4 h-4 text-[#e5cf9e]" />
+            Agenda &amp; Disponibilités
           </button>
 
           <button
@@ -769,8 +884,21 @@ export function AdminPage() {
                 : "bg-white text-[#141f1b] border-[#dfd9ca]"
             }`}
           >
-            <Calendar className="w-4 h-4" />
-            Rendez-vous ({bookings.length})
+            <CheckCircle2 className="w-4 h-4" />
+            Rendez-vous &amp; Devis à valider ({bookings.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("orders")}
+            className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-2 border cursor-pointer ${
+              tab === "orders"
+                ? "bg-[#0f4a38] text-white border-[#0f4a38]"
+                : "bg-white text-[#141f1b] border-[#dfd9ca]"
+            }`}
+          >
+            <ShoppingBag className="w-4 h-4" />
+            Commandes ({totalOrdersCount})
           </button>
 
           <button
@@ -819,7 +947,7 @@ export function AdminPage() {
         </div>
 
         {/* BARRE DE RECHERCHE & FILTRES */}
-        {tab !== "catalog" && tab !== "approvals" && (
+        {tab !== "catalog" && tab !== "approvals" && tab !== "agenda" && (
           <div className="bg-[#fbf9f4] border border-[#dfd9ca] rounded-2xl p-4 mb-8 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[#52605b] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -911,6 +1039,14 @@ export function AdminPage() {
           </div>
         )}
 
+        {/* ONGLET 0 : AGENDA & DISPONIBILITÉS EN AUTONOMIE */}
+        {tab === "agenda" && (
+          <AdminCalendarManager
+            bookings={bookings}
+            onBookingDecision={handleBookingDecision}
+          />
+        )}
+
         {/* ONGLET 1 : COMMANDES SÉPARÉES */}
         {tab === "orders" && (
           <div className="space-y-8">
@@ -970,10 +1106,10 @@ export function AdminPage() {
                     <thead className="bg-[#fbf9fc] border-b border-[#dfd9ca] font-bold">
                       <tr>
                         <th className="p-4">Réf. Devis</th>
-                        <th className="p-4">Entreprise &amp; SIRET</th>
-                        <th className="p-4">Commanditaire (E-mail)</th>
-                        <th className="p-4">Participants inscrits</th>
-                        <th className="p-4">Total HT</th>
+                        <th className="p-4">Entreprise &amp; Contact</th>
+                        <th className="p-4">Prestation &amp; Dates envisagées</th>
+                        <th className="p-4">Participants &amp; Besoins</th>
+                        <th className="p-4">Statut</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
@@ -982,23 +1118,59 @@ export function AdminPage() {
                           <td className="p-4 font-bold text-[#452e57]">{q.quoteNumber}</td>
                           <td className="p-4">
                             <strong>{q.companyName}</strong>
-                            <span className="block text-xs text-[#52605b]">SIRET : {q.siret}</span>
-                          </td>
-                          <td className="p-4">
-                            {q.orderer?.firstName} {q.orderer?.lastName}
+                            {q.siret && (
+                              <span className="block text-xs text-[#52605b]">SIRET : {q.siret}</span>
+                            )}
+                            <span className="block text-xs text-[#141f1b] mt-0.5">
+                              {q.contactName || `${q.orderer?.firstName || ""} ${q.orderer?.lastName || ""}`.trim()}
+                            </span>
                             <span className="block text-xs text-[#452e57] font-semibold">
                               {q.orderer?.email}
+                              {q.orderer?.phone ? ` • ${q.orderer.phone}` : ""}
                             </span>
                           </td>
                           <td className="p-4 text-xs">
+                            <strong className="block text-sm text-[#141f1b]">
+                              {q.items?.[0]?.title || "Sur mesure"}
+                            </strong>
+                            <span className="block text-[#52605b] mt-0.5">
+                              {q.slotLabel || "Dates à convenir"}
+                            </span>
+                            <span className="block font-bold text-[#0f4a38] mt-0.5">
+                              {q.estimatedTotalHT > 0 ? `${q.estimatedTotalHT} € HT (indicatif)` : "Sur devis"}
+                            </span>
+                          </td>
+                          <td className="p-4 text-xs max-w-[300px]">
+                            <strong className="block text-[#452e57] mb-1">
+                              {q.participantsCount || (q.participants || []).length || 1} participant(s)
+                            </strong>
+                            {q.objectivesMessage && (
+                              <p className="text-[#2f3b37] bg-[#fbf9fc] border-l-2 border-l-[#452e57] pl-2.5 py-1 rounded-r-lg whitespace-pre-line">
+                                {q.objectivesMessage}
+                              </p>
+                            )}
                             {(q.participants || []).map((p: any, idx: number) => (
                               <div key={idx}>
-                                • <strong>{p.firstName} {p.lastName}</strong> ({p.email} • {p.phone})
+                                • <strong>{p.firstName} {p.lastName}</strong> ({p.email})
                               </div>
                             ))}
                           </td>
-                          <td className="p-4 font-bold text-[#0f4a38]">
-                            {q.estimatedTotalHT > 0 ? `${q.estimatedTotalHT} € HT` : "Sur devis"}
+                          <td className="p-4">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                                q.status === "accepted" || q.status === "confirmed"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : q.status === "rejected"
+                                  ? "bg-red-100 text-red-800"
+                                  : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              {q.status === "accepted" || q.status === "confirmed"
+                                ? "Accepté"
+                                : q.status === "rejected"
+                                ? "Refusé"
+                                : "En attente"}
+                            </span>
                           </td>
                         </tr>
                       ))}
@@ -1045,43 +1217,174 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* ONGLET 2 : RENDEZ-VOUS */}
+        {/* ONGLET 2 : RENDEZ-VOUS & DEVIS AVEC ACCEPTATION / REFUS SYNCHRONISÉE AU CALENDRIER */}
         {tab === "bookings" && (
           <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[#f7f4ec] border-b border-[#dfd9ca] text-[#0f4a38] font-bold">
                 <tr>
-                  <th className="p-4">Prestation</th>
-                  <th className="p-4">Créneau</th>
-                  <th className="p-4">Client / Commanditaire</th>
-                  <th className="p-4">Montant</th>
+                  <th className="p-4">Prestation &amp; Besoins</th>
+                  <th className="p-4">Horaire client vs Bloqué agenda</th>
+                  <th className="p-4">Client / Entreprise</th>
                   <th className="p-4">Statut</th>
+                  <th className="p-4">Actions calendrier</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#dfd9ca]">
-                {filteredBookings.map((b) => (
-                  <tr key={b.id}>
-                    <td className="p-4 font-bold text-[#141f1b]">{b.offerTitle}</td>
-                    <td className="p-4 text-[#52605b]">{b.slotLabel}</td>
-                    <td className="p-4">
-                      <strong>{b.customerName}</strong>
-                      <span className="block text-xs text-[#52605b]">
-                        {b.customerEmail} • {b.customerPhone}
-                      </span>
-                      {b.siret && (
-                        <span className="block text-[11px] text-[#452e57] font-semibold">
-                          SIRET : {b.siret} ({b.participantsCount || 1} participant(s))
+                {filteredBookings.map((b) => {
+                  const isAccepted =
+                    b.status === "accepted" || b.status === "confirmed";
+                  const isRejected = b.status === "rejected";
+                  const isB2B =
+                    b.paymentMethod === "devis_b2b" ||
+                    b.bookingType === "entreprise" ||
+                    Boolean(b.siret);
+                  const editRow = b2bDateEdits[b.id] || {
+                    start: String(b.dateKey || ""),
+                    end: String(b.endDateKey || b.dateKey || ""),
+                  };
+
+                  return (
+                    <tr key={b.id}>
+                      <td className="p-4 max-w-[290px]">
+                        <strong className="text-[#141f1b] block">
+                          {b.offerTitle}
+                        </strong>
+                        {b.participantsCount && (
+                          <span className="text-xs font-semibold text-[#452e57] block">
+                            {b.participantsCount} participant(s)
+                            {b.durationFormat ? ` • ${b.durationFormat}` : ""}
+                          </span>
+                        )}
+                        {b.objectivesMessage && (
+                          <p className="mt-1 text-xs text-[#52605b] bg-[#fbf9fc] border-l-2 border-l-[#452e57] pl-2 py-1 rounded-r">
+                            {b.objectivesMessage}
+                          </p>
+                        )}
+                      </td>
+                      <td className="p-4 text-xs">
+                        <strong className="block text-[#0f4a38]">
+                          {b.slotLabel || "Dates flexibles"}
+                        </strong>
+                        {b.clientStartTime && b.clientEndTime && !b.allDay && (
+                          <span className="block text-[#52605b] mt-0.5">
+                            Client : {b.clientStartTime}–{b.clientEndTime}
+                          </span>
+                        )}
+                        {b.blockedStartTime && b.blockedEndTime && !b.allDay && (
+                          <span className="block text-[#9e7d43] font-semibold">
+                            Bloqué agenda : {b.blockedStartTime}–{b.blockedEndTime}
+                          </span>
+                        )}
+                        {isB2B && !isAccepted && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="date"
+                              value={editRow.start}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setB2bDateEdits((prev) => ({
+                                  ...prev,
+                                  [b.id]: {
+                                    start: val,
+                                    end:
+                                      editRow.end && editRow.end >= val
+                                        ? editRow.end
+                                        : val,
+                                  },
+                                }));
+                              }}
+                              className="px-2 py-1 border border-[#dfd9ca] rounded-lg bg-white text-[11px]"
+                              title="Date de début à bloquer"
+                            />
+                            <span>au</span>
+                            <input
+                              type="date"
+                              min={editRow.start}
+                              value={editRow.end}
+                              onChange={(e) =>
+                                setB2bDateEdits((prev) => ({
+                                  ...prev,
+                                  [b.id]: {
+                                    start: editRow.start || e.target.value,
+                                    end: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="px-2 py-1 border border-[#dfd9ca] rounded-lg bg-white text-[11px]"
+                              title="Date de fin à bloquer"
+                            />
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-4">
+                        <strong>{b.customerName}</strong>
+                        {b.companyName && (
+                          <span className="block text-xs font-bold text-[#452e57]">
+                            {b.companyName}
+                          </span>
+                        )}
+                        <span className="block text-xs text-[#52605b]">
+                          {b.customerEmail}
+                          {b.customerPhone ? ` • ${b.customerPhone}` : ""}
                         </span>
-                      )}
-                    </td>
-                    <td className="p-4 font-bold text-[#0f4a38]">{b.amount} €</td>
-                    <td className="p-4">
-                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#f7f4ec] text-[#0f4a38]">
-                        {b.status === "quote_sent" ? "Devis envoyé" : "Confirmé"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="p-4">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                            isAccepted
+                              ? "bg-emerald-100 text-emerald-800"
+                              : isRejected
+                              ? "bg-red-100 text-red-800"
+                              : "bg-amber-100 text-amber-900"
+                          }`}
+                        >
+                          {isAccepted
+                            ? "Accepté (Bloqué)"
+                            : isRejected
+                            ? "Refusé (Libre)"
+                            : "En attente"}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!isAccepted && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleBookingDecision(
+                                  b,
+                                  "accepted",
+                                  isB2B && editRow.start
+                                    ? {
+                                        startDateKey: editRow.start,
+                                        endDateKey: editRow.end || editRow.start,
+                                        allDay: b.durationFormat !== "Demi-journée",
+                                      }
+                                    : undefined
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#0f4a38] hover:bg-[#093124] text-white text-xs font-bold cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Accepter
+                            </button>
+                          )}
+                          {!isRejected && (
+                            <button
+                              type="button"
+                              onClick={() => handleBookingDecision(b, "rejected")}
+                              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-white hover:bg-red-50 text-red-700 border border-red-200 text-xs font-bold cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Refuser
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

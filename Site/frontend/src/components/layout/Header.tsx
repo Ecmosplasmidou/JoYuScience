@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
+import { ChevronDown, Menu } from "lucide-react";
 import {
-  ChevronDown,
-  Menu,
-  User,
-  Building2,
-  LogOut,
-  LayoutDashboard,
-  ShieldCheck,
-} from "lucide-react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "../ui/sheet";
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "../ui/sheet";
 import { useAuth } from "../../context/AuthContext";
 import { useCart } from "../../context/CartContext";
 import { CartDrawer } from "./CartDrawer";
@@ -25,7 +23,10 @@ export function Header() {
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+      if (
+        userMenuRef.current &&
+        !userMenuRef.current.contains(event.target as Node)
+      ) {
         setUserMenuOpen(false);
       }
     };
@@ -41,34 +42,38 @@ export function Header() {
   };
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `px-3 py-2 rounded-full text-sm font-semibold transition-colors whitespace-nowrap ${
+    `px-3.5 py-2 rounded-full text-[15px] font-medium transition-colors whitespace-nowrap ${
       isActive
-        ? "bg-[#0f4a38] text-white"
-        : "text-[#141f1b] hover:text-[#0f4a38] hover:bg-[#f7f4ec]"
+        ? "bg-[#124837] text-white"
+        : "text-[#24302c] hover:text-[#124837] hover:bg-[#f5f1e8]"
     }`;
 
   const entrepriseLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `px-3 py-2 rounded-full text-sm font-semibold transition-colors whitespace-nowrap ${
+    `px-3.5 py-2 rounded-full text-[15px] font-medium transition-colors whitespace-nowrap ${
       isActive
-        ? "bg-[#452e57] text-white"
-        : "text-[#141f1b] hover:text-[#452e57] hover:bg-[#f7f4ec]"
+        ? "bg-[#463256] text-white"
+        : "text-[#24302c] hover:text-[#463256] hover:bg-[#f6f2f9]"
     }`;
 
   const isOnlyEntreprise = isEntreprise && !isAdmin;
   const isParticulierOnly = Boolean(user) && profile?.role === "particulier";
 
   const displayName = isAdmin
-    ? "Admin"
+    ? "Administration"
     : isOnlyEntreprise && profile?.companyName
     ? profile.companyName
     : profile?.fullName
     ? profile.fullName.split(" ")[0]
-    : "Mon espace";
+    : "Mon compte";
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-[#dfd9ca]">
-      <div className="max-w-[1240px] mx-auto px-4 md:px-7 h-[76px] md:h-[84px] flex items-center justify-between gap-3">
-        <Link to="/" className="inline-flex items-center shrink-0" title="JoYu Science — Accueil">
+    <header className="sticky top-0 z-50 w-full bg-[#fcfbf8]/95 backdrop-blur-md border-b border-[#e4ded0]">
+      <div className="max-w-[1240px] mx-auto px-4 md:px-8 h-[78px] md:h-[86px] flex items-center justify-between gap-4">
+        <Link
+          to="/"
+          className="inline-flex items-center shrink-0"
+          title="JoYu Science — Accueil"
+        >
           <img
             src="/assets/Logo-svg/Logo_desktop.svg"
             alt="JoYu Science — Neuroscience • Leadership • Corps • Esprit"
@@ -82,7 +87,10 @@ export function Header() {
         </Link>
 
         {/* Navigation Desktop */}
-        <nav className="hidden md:flex items-center justify-center flex-1" aria-label="Navigation principale">
+        <nav
+          className="hidden md:flex items-center justify-center flex-1"
+          aria-label="Navigation principale"
+        >
           <ul className="flex items-center gap-1">
             <li>
               <NavLink to="/" end className={navLinkClass}>
@@ -119,51 +127,37 @@ export function Header() {
           </ul>
         </nav>
 
-        {/* Actions Desktop : Menu déroulant utilisateur connecté OU 2 boutons d'inscription */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
+        {/* Actions Desktop */}
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
           {user ? (
             <div className="relative" ref={userMenuRef}>
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
                 aria-expanded={userMenuOpen}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs lg:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full border text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   isAdmin
-                    ? "border-[#b89961] bg-[#0f4a38] text-white hover:bg-[#093124] shadow-xs"
+                    ? "border-[#124837] bg-[#124837] text-white hover:bg-[#0b3326]"
                     : isOnlyEntreprise
-                    ? "border-[#452e57] bg-[#fbf9fc] text-[#452e57] hover:bg-[#f3edf7]"
-                    : "border-[#dfd9ca] bg-[#fbf9f4] text-[#0f4a38] hover:border-[#b89961] hover:bg-white"
+                    ? "border-[#463256]/40 bg-[#f7f4fa] text-[#463256] hover:bg-[#efe9f5]"
+                    : "border-[#dcd5c5] bg-white text-[#124837] hover:border-[#bfa36f]"
                 }`}
               >
-                {isAdmin ? (
-                  <ShieldCheck className="w-4 h-4 text-[#e5cf9e] shrink-0" />
-                ) : isOnlyEntreprise ? (
-                  <Building2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <User className="w-4 h-4 text-[#9e7d43] shrink-0" />
-                )}
-                <span className="max-w-[135px] truncate">{displayName}</span>
+                <span className="max-w-[140px] truncate">{displayName}</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  className={`w-4 h-4 transition-transform duration-200 ${
                     userMenuOpen ? "rotate-180" : ""
                   }`}
                 />
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 top-[calc(100%+10px)] min-w-[245px] bg-white border border-[#dfd9ca] border-t-2 border-t-[#b89961] rounded-2xl shadow-xl p-1.5 z-50">
-                  <div className="px-3.5 py-2 border-b border-[#dfd9ca]/70 mb-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="block text-xs font-bold text-[#141f1b] truncate">
-                        {profile?.fullName || displayName}
-                      </span>
-                      {isAdmin && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#e5cf9e]/50 text-[#0f4a38] border border-[#b89961]">
-                          Admin
-                        </span>
-                      )}
-                    </div>
-                    <span className="block text-[11px] text-[#52605b] truncate">
+                <div className="absolute right-0 top-[calc(100%+10px)] min-w-[240px] bg-white border border-[#e4ded0] rounded-2xl shadow-[0_12px_36px_rgba(24,34,30,0.1)] p-2 z-50">
+                  <div className="px-3.5 py-2.5 border-b border-[#e4ded0] mb-1">
+                    <span className="block text-sm font-semibold text-[#18221e] truncate">
+                      {profile?.fullName || displayName}
+                    </span>
+                    <span className="block text-xs text-[#5b6963] truncate">
                       {user.email}
                     </span>
                   </div>
@@ -172,33 +166,30 @@ export function Header() {
                     <Link
                       to="/admin"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-[#0f4a38] bg-[#fbf9f4] hover:bg-[#f2ece0] border border-[#b89961]/50 mb-1 transition-colors"
+                      className="block px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#124837] bg-[#faf8f3] hover:bg-[#f0ece1] mb-1 transition-colors"
                     >
-                      <ShieldCheck className="w-4 h-4 text-[#9e7d43] shrink-0" />
-                      <span>Administration</span>
+                      Tableau de bord &amp; Agenda
                     </Link>
                   )}
 
                   <Link
                     to="/mon-espace"
                     onClick={() => setUserMenuOpen(false)}
-                    className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
+                    className={`block px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                       isOnlyEntreprise
-                        ? "text-[#452e57] hover:bg-[#f3edf7]"
-                        : "text-[#0f4a38] hover:bg-[#f7f4ec]"
+                        ? "text-[#463256] hover:bg-[#f6f2f9]"
+                        : "text-[#18221e] hover:bg-[#f5f1e8]"
                     }`}
                   >
-                    <LayoutDashboard className="w-4 h-4 shrink-0" />
-                    <span>{isOnlyEntreprise ? "Mon espace entreprise" : "Mon espace"}</span>
+                    {isOnlyEntreprise ? "Mon espace entreprise" : "Mon espace personnel"}
                   </Link>
 
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-left mt-0.5"
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium text-[#9b2c2c] hover:bg-red-50/70 transition-colors cursor-pointer text-left mt-0.5"
                   >
-                    <LogOut className="w-4 h-4 shrink-0" />
-                    <span>Se déconnecter</span>
+                    Se déconnecter
                   </button>
                 </div>
               )}
@@ -206,21 +197,17 @@ export function Header() {
           ) : (
             <>
               <Link
-                to="/connexion?universe=particulier&mode=register"
-                title="Inscription ou connexion Particulier"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#dfd9ca] bg-[#fbf9f4] hover:border-[#0f4a38] hover:bg-white text-xs font-bold text-[#0f4a38] whitespace-nowrap transition-all"
+                to="/connexion?universe=particulier&mode=login"
+                className="px-4 py-2.5 rounded-full border border-[#dcd5c5] bg-white hover:border-[#124837] text-sm font-semibold text-[#124837] whitespace-nowrap transition-colors"
               >
-                <User className="w-3.5 h-3.5 text-[#9e7d43] shrink-0" />
-                <span>Particulier</span>
+                Connexion
               </Link>
 
               <Link
-                to="/connexion?universe=entreprise&mode=register"
-                title="Inscription ou connexion Entreprise"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#b89961] bg-[#452e57] hover:bg-[#311f3f] text-xs font-bold text-white whitespace-nowrap shadow-xs transition-all"
+                to="/demande-devis"
+                className="px-4.5 py-2.5 rounded-full bg-[#463256] hover:bg-[#332340] text-sm font-semibold text-white whitespace-nowrap transition-colors"
               >
-                <Building2 className="w-3.5 h-3.5 text-[#e5cf9e] shrink-0" />
-                <span>Entreprise</span>
+                Devis Entreprise
               </Link>
             </>
           )}
@@ -230,101 +217,94 @@ export function Header() {
 
         {/* Actions Mobile & Tablette */}
         <div className="flex md:hidden items-center gap-2 shrink-0">
-          {user ? (
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Ouvrir mon compte"
-              className={`h-10 px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
-                isAdmin
-                  ? "border-[#b89961] bg-[#0f4a38] text-white"
-                  : isOnlyEntreprise
-                  ? "border-[#452e57] bg-[#fbf9fc] text-[#452e57]"
-                  : "border-[#dfd9ca] bg-[#fbf9f4] text-[#0f4a38]"
-              }`}
-            >
-              {isAdmin ? (
-                <ShieldCheck className="w-4 h-4 text-[#e5cf9e] shrink-0" />
-              ) : isOnlyEntreprise ? (
-                <Building2 className="w-4 h-4 text-[#452e57] shrink-0" />
-              ) : (
-                <User className="w-4 h-4 text-[#9e7d43] shrink-0" />
-              )}
-              <span className="max-w-[95px] truncate">{displayName}</span>
-            </button>
-          ) : (
-            <Link
-              to="/connexion?universe=entreprise&mode=register"
-              aria-label="Inscription Entreprise"
-              className="h-9 px-3 rounded-full bg-[#452e57] text-white inline-flex items-center gap-1 text-[11px] font-bold"
-            >
-              <Building2 className="w-3.5 h-3.5 text-[#e5cf9e]" />
-              <span>Entreprise</span>
-            </Link>
-          )}
-
           {(user || totalCount > 0) && <CartDrawer compact />}
 
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger
               aria-label="Ouvrir le menu"
-              className="w-10 h-10 rounded-full border border-[#dfd9ca] bg-white text-[#0f4a38] inline-flex items-center justify-center"
+              className="h-10 px-3.5 rounded-full border border-[#dcd5c5] bg-white text-[#124837] inline-flex items-center gap-2 text-sm font-semibold"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4.5 h-4.5" />
+              <span>Menu</span>
             </SheetTrigger>
             <SheetContent
               side="right"
-              className="w-[300px] bg-white border-l border-[#dfd9ca] overflow-y-auto px-6 py-6"
+              className="w-[310px] bg-[#fcfbf8] border-l border-[#e4ded0] overflow-y-auto px-6 py-6"
             >
-              <SheetHeader className="pb-4 border-b border-[#dfd9ca] text-left">
-                <SheetTitle className="font-heading text-xl text-[#0f4a38]">
-                  JoYu <span className="text-[#9e7d43]">Science</span>
+              <SheetHeader className="pb-4 border-b border-[#e4ded0] text-left">
+                <SheetTitle className="font-heading text-2xl text-[#124837]">
+                  JoYu <span className="text-[#96763f]">Science</span>
                 </SheetTitle>
               </SheetHeader>
 
-              <ul className="flex flex-col gap-1.5 mt-5">
+              <ul className="flex flex-col gap-1 mt-5">
                 <li>
-                  <NavLink to="/" end onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm hover:bg-[#f7f4ec]">
+                  <NavLink
+                    to="/"
+                    end
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-4 py-3 rounded-xl font-medium text-base text-[#18221e] hover:bg-[#f5f1e8]"
+                  >
                     Accueil
                   </NavLink>
                 </li>
                 <li>
-                  <NavLink to="/particuliers" onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm text-[#0f4a38] hover:bg-[#f7f4ec]">
+                  <NavLink
+                    to="/particuliers"
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-4 py-3 rounded-xl font-medium text-base text-[#124837] hover:bg-[#f5f1e8]"
+                  >
                     Particuliers
                   </NavLink>
                 </li>
                 {!isParticulierOnly && (
                   <li>
-                    <NavLink to="/entreprises" onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm text-[#452e57] hover:bg-[#f7f4ec]">
+                    <NavLink
+                      to="/entreprises"
+                      onClick={() => setMobileOpen(false)}
+                      className="block px-4 py-3 rounded-xl font-medium text-base text-[#463256] hover:bg-[#f6f2f9]"
+                    >
                       Entreprises
                     </NavLink>
                   </li>
                 )}
                 <li>
-                  <NavLink to="/boutique" onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm hover:bg-[#f7f4ec]">
+                  <NavLink
+                    to="/boutique"
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-4 py-3 rounded-xl font-medium text-base text-[#18221e] hover:bg-[#f5f1e8]"
+                  >
                     Boutique
                   </NavLink>
                 </li>
                 <li>
-                  <NavLink to="/methode" onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm hover:bg-[#f7f4ec]">
+                  <NavLink
+                    to="/methode"
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-4 py-3 rounded-xl font-medium text-base text-[#18221e] hover:bg-[#f5f1e8]"
+                  >
                     La méthode
                   </NavLink>
                 </li>
                 <li>
-                  <NavLink to="/a-propos" onClick={() => setMobileOpen(false)} className="block px-3.5 py-2.5 rounded-xl font-semibold text-sm hover:bg-[#f7f4ec]">
+                  <NavLink
+                    to="/a-propos"
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-4 py-3 rounded-xl font-medium text-base text-[#18221e] hover:bg-[#f5f1e8]"
+                  >
                     À propos
                   </NavLink>
                 </li>
               </ul>
 
-              <div className="mt-6 pt-5 border-t border-[#dfd9ca] flex flex-col gap-2.5">
+              <div className="mt-6 pt-5 border-t border-[#e4ded0] flex flex-col gap-2.5">
                 {user ? (
                   <>
                     <div className="px-2 pb-1">
-                      <span className="block text-xs font-bold text-[#141f1b] truncate">
+                      <span className="block text-sm font-semibold text-[#18221e] truncate">
                         {profile?.fullName || displayName}
                       </span>
-                      <span className="block text-[11px] text-[#52605b] truncate">
+                      <span className="block text-xs text-[#5b6963] truncate">
                         {user.email}
                       </span>
                     </div>
@@ -333,54 +313,49 @@ export function Header() {
                       <Link
                         to="/admin"
                         onClick={() => setMobileOpen(false)}
-                        className="w-full inline-flex items-center justify-center gap-2 bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-sm py-3 px-5 rounded-full border border-[#b89961]"
+                        className="w-full text-center bg-[#124837] text-white font-semibold text-sm py-3.5 px-5 rounded-full"
                       >
-                        <ShieldCheck className="w-4 h-4 text-[#e5cf9e]" />
-                        Administration
+                        Administration &amp; Agenda
                       </Link>
                     )}
 
                     <Link
                       to="/mon-espace"
                       onClick={() => setMobileOpen(false)}
-                      className={`w-full inline-flex items-center justify-center gap-2 font-bold text-sm py-3 px-5 rounded-full border ${
+                      className={`w-full text-center font-semibold text-sm py-3.5 px-5 rounded-full border ${
                         isAdmin
-                          ? "bg-[#fbf9f4] text-[#0f4a38] border-[#b89961]"
+                          ? "bg-white text-[#124837] border-[#dcd5c5]"
                           : isOnlyEntreprise
-                          ? "bg-[#452e57] text-white border-[#b89961]"
-                          : "bg-[#0f4a38] text-white border-[#b89961]"
+                          ? "bg-[#463256] text-white border-[#463256]"
+                          : "bg-[#124837] text-white border-[#124837]"
                       }`}
                     >
-                      <LayoutDashboard className="w-4 h-4 text-[#9e7d43]" />
-                      {isOnlyEntreprise ? "Mon espace entreprise" : "Mon espace"}
+                      {isOnlyEntreprise ? "Mon espace entreprise" : "Mon espace personnel"}
                     </Link>
 
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="w-full inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 text-red-700 font-bold text-xs py-2.5 px-4 rounded-full border border-red-200 cursor-pointer"
+                      className="w-full text-center bg-white hover:bg-red-50 text-[#9b2c2c] font-medium text-sm py-3 px-4 rounded-full border border-[#e4ded0] cursor-pointer"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
                       Se déconnecter
                     </button>
                   </>
                 ) : (
                   <>
                     <Link
-                      to="/connexion?universe=particulier&mode=register"
+                      to="/connexion?universe=particulier&mode=login"
                       onClick={() => setMobileOpen(false)}
-                      className="w-full inline-flex items-center justify-center gap-2 bg-[#0f4a38] text-white font-bold text-xs py-3 px-4 rounded-full border border-[#b89961]"
+                      className="w-full text-center bg-[#124837] text-white font-semibold text-sm py-3.5 px-4 rounded-full"
                     >
-                      <User className="w-4 h-4 text-[#e5cf9e]" />
-                      Particulier
+                      Connexion / Mon compte
                     </Link>
                     <Link
-                      to="/connexion?universe=entreprise&mode=register"
+                      to="/demande-devis"
                       onClick={() => setMobileOpen(false)}
-                      className="w-full inline-flex items-center justify-center gap-2 bg-[#452e57] text-white font-bold text-xs py-3 px-4 rounded-full border border-[#b89961]"
+                      className="w-full text-center bg-[#463256] text-white font-semibold text-sm py-3.5 px-4 rounded-full"
                     >
-                      <Building2 className="w-4 h-4 text-[#e5cf9e]" />
-                      Entreprise
+                      Demander un devis Entreprise
                     </Link>
                   </>
                 )}
