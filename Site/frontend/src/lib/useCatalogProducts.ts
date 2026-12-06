@@ -45,11 +45,11 @@ export function isStandaloneProduct(item: CatalogItem): boolean {
 
 export function isItemAllowedForRole(
   item: CatalogItem,
-  role?: "particulier" | "entreprise" | "admin"
+  role?: "particulier" | "entreprise" | "admin" | "superadmin"
 ): boolean {
   const isIbook = isStandaloneProduct(item) && item.universe === "particuliers";
   if (isIbook) return true;
-  if (role === "entreprise" || role === "admin") return true;
+  if (role === "entreprise" || role === "admin" || role === "superadmin") return true;
   if (role === "particulier") {
     return (
       item.universe === "particuliers" && !item.categories.includes("entreprises")
@@ -60,7 +60,7 @@ export function isItemAllowedForRole(
 
 export function isParticulierCatalogItem(
   item: CatalogItem,
-  role?: "particulier" | "entreprise" | "admin"
+  role?: "particulier" | "entreprise" | "admin" | "superadmin"
 ): boolean {
   if (!isItemAllowedForRole(item, role)) return false;
   return (
@@ -71,7 +71,7 @@ export function isParticulierCatalogItem(
 
 export function isEntrepriseCatalogItem(
   item: CatalogItem,
-  role?: "particulier" | "entreprise" | "admin"
+  role?: "particulier" | "entreprise" | "admin" | "superadmin"
 ): boolean {
   if (!isItemAllowedForRole(item, role)) return false;
   return (
@@ -176,6 +176,9 @@ export function mapDocToCatalogItem(
     categories,
     layout,
     requiresAccount,
+    downloadUrl: typeof data.downloadUrl === "string" ? data.downloadUrl : undefined,
+    downloadFileName:
+      typeof data.downloadFileName === "string" ? data.downloadFileName : undefined,
     ribbon: data.ribbon ? String(data.ribbon) : staticItem?.ribbon,
     badge:
       data.badge && data.badge.text

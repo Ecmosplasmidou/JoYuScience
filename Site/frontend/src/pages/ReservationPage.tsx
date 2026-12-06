@@ -30,6 +30,10 @@ import {
 } from "../lib/calendarEngine";
 import { InteractiveCalendar } from "../components/sections/InteractiveCalendar";
 import { detectNotificationKind } from "../lib/emailNotifications";
+import {
+  sanitizePersonNameInput,
+  sanitizePhoneInput,
+} from "../lib/validation";
 
 interface Participant {
   id: string;
@@ -89,7 +93,11 @@ export function ReservationPage() {
     const nonIbooks = allItems.filter(
       (item) => !(isStandaloneProduct(item) && item.sectionNumber === "01")
     );
-    if (profile?.role === "entreprise" || profile?.role === "admin") {
+    if (
+      profile?.role === "entreprise" ||
+      profile?.role === "admin" ||
+      profile?.role === "superadmin"
+    ) {
       return nonIbooks;
     }
     return nonIbooks.filter(
@@ -330,8 +338,16 @@ export function ReservationPage() {
     value: string
   ) => {
     setFormError(null);
+    const cleaned =
+      field === "firstName" || field === "lastName"
+        ? sanitizePersonNameInput(value)
+        : field === "phone"
+        ? sanitizePhoneInput(value)
+        : field === "email"
+        ? value.trim()
+        : value;
     setExtraParticipants((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [field]: value } : p))
+      prev.map((p) => (p.id === id ? { ...p, [field]: cleaned } : p))
     );
   };
 
@@ -1012,11 +1028,13 @@ export function ReservationPage() {
                         </label>
                         <input
                           type="text"
+                          autoComplete="given-name"
+                          maxLength={60}
                           placeholder="Camille"
                           value={firstName}
                           onChange={(e) => {
                             setFormError(null);
-                            setFirstName(e.target.value);
+                            setFirstName(sanitizePersonNameInput(e.target.value));
                           }}
                           className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px] bg-white"
                         />
@@ -1027,11 +1045,13 @@ export function ReservationPage() {
                         </label>
                         <input
                           type="text"
+                          autoComplete="family-name"
+                          maxLength={60}
                           placeholder="Moreau"
                           value={lastName}
                           onChange={(e) => {
                             setFormError(null);
-                            setLastName(e.target.value);
+                            setLastName(sanitizePersonNameInput(e.target.value));
                           }}
                           className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px] bg-white"
                         />
@@ -1042,11 +1062,13 @@ export function ReservationPage() {
                         </label>
                         <input
                           type="email"
+                          inputMode="email"
+                          autoComplete="email"
                           placeholder="camille.moreau@email.fr"
                           value={email}
                           onChange={(e) => {
                             setFormError(null);
-                            setEmail(e.target.value);
+                            setEmail(e.target.value.trim());
                           }}
                           className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px] bg-white"
                         />
@@ -1057,11 +1079,14 @@ export function ReservationPage() {
                         </label>
                         <input
                           type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          maxLength={22}
                           placeholder="+262 692 14 28 90"
                           value={phone}
                           onChange={(e) => {
                             setFormError(null);
-                            setPhone(e.target.value);
+                            setPhone(sanitizePhoneInput(e.target.value));
                           }}
                           className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px] bg-white"
                         />

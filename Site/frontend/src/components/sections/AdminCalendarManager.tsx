@@ -33,6 +33,7 @@ import {
 
 interface AdminCalendarManagerProps {
   bookings: Array<Record<string, any>>;
+  isSuperAdmin?: boolean;
   onBookingDecision: (
     booking: Record<string, any>,
     decision: "accepted" | "rejected",
@@ -57,6 +58,7 @@ function buildMonthGrid(year: number, month: number): Array<string | null> {
 
 export function AdminCalendarManager({
   bookings,
+  isSuperAdmin = false,
   onBookingDecision,
 }: AdminCalendarManagerProps) {
   const { settings, busyIntervals } = useCalendarAvailability();
@@ -72,6 +74,9 @@ export function AdminCalendarManager({
   );
   const [includePrepInHours, setIncludePrepInHours] = useState<boolean>(
     settings.includePrepInsideWorkHours !== false
+  );
+  const [blockWholeDayOnBooking, setBlockWholeDayOnBooking] = useState<boolean>(
+    settings.blockWholeDayOnBooking !== false
   );
   const [rulesDraft, setRulesDraft] = useState<Record<string, ServiceDurationRule>>(
     () => ({ ...DEFAULT_SERVICE_RULES, ...(settings.serviceRules || {}) })
@@ -95,6 +100,7 @@ export function AdminCalendarManager({
       ...(settings.weeklySchedule || {}),
     });
     setIncludePrepInHours(settings.includePrepInsideWorkHours !== false);
+    setBlockWholeDayOnBooking(settings.blockWholeDayOnBooking !== false);
     setRulesDraft({
       ...DEFAULT_SERVICE_RULES,
       ...(settings.serviceRules || {}),
@@ -223,6 +229,12 @@ export function AdminCalendarManager({
     if (!ovStartDate) return;
     const end = ovEndDate && ovEndDate >= ovStartDate ? ovEndDate : ovStartDate;
 
+    // Poka-Yoke : empêcher un créneau horaire inversé (heure fin <= heure début)
+    if ((ovType === "open" || !ovAllDay) && ovEndTime <= ovStartTime) {
+      showToast("L’heure de fin doit être postérieure à l’heure de début.");
+      return;
+    }
+
     setSaving(true);
     try {
       const newOv: CalendarOverride = {
@@ -259,6 +271,7 @@ export function AdminCalendarManager({
       await saveCalendarSettings({
         weeklySchedule: weeklyDraft,
         includePrepInsideWorkHours: includePrepInHours,
+        ...(isSuperAdmin ? { blockWholeDayOnBooking } : {}),
       });
       showToast("Vos horaires habituels ont bien été mis à jour.");
     } finally {
@@ -866,6 +879,32 @@ export function AdminCalendarManager({
             />
             <span>
               Inclure le temps de préparation avant la séance à l’intérieur de mes horaires d’ouverture (ex. préparation 09h00–09h30 pour un premier Breathwork à 09h30).
+            </span>
+          </label>
+
+          <label
+            className={`flex items-start gap-2 text-xs p-3 rounded-xl border ${
+              isSuperAdmin
+                ? "bg-[#f7f4ec] border-[#b89961] text-[#141f1b] cursor-pointer"
+                : "bg-gray-50 border-[#dfd9ca] text-[#52605b] opacity-80 cursor-not-allowed"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={blockWholeDayOnBooking}
+              disabled={!isSuperAdmin}
+              onChange={(e) => setBlockWholeDayOnBooking(e.target.checked)}
+              className="accent-[#0f4a38] mt-0.5"
+            />
+            <span>
+              <strong className="block text-[#0f4a38]">
+                Bloquer toute la journée dès qu’un créneau est réservé (par défaut)
+              </strong>
+              <span>
+                {isSuperAdmin
+                  ? "Décochez cette option (Superadmin) si vous souhaitez autoriser plusieurs réservations sur une même journée."
+                  : "Option réservée au Super Administrateur."}
+              </span>
             </span>
           </label>
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   collection,
   doc,
+  getDoc,
   onSnapshot,
   setDoc,
   serverTimestamp,
@@ -58,6 +59,7 @@ export interface CalendarSettingsDoc {
   weeklySchedule: Record<WeekdayIndex, DaySchedule>;
   slotStepMinutes: number;
   includePrepInsideWorkHours: boolean;
+  blockWholeDayOnBooking?: boolean; // Par défaut true : 1 réservation bloque toute la journée (modifiable par le superadmin)
   overrides: CalendarOverride[];
   serviceRules: Record<string, ServiceDurationRule>;
   syncedBusyIntervals?: BusyInterval[];
@@ -200,6 +202,7 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettingsDoc = {
   weeklySchedule: DEFAULT_WEEKLY_SCHEDULE,
   slotStepMinutes: 30,
   includePrepInsideWorkHours: true,
+  blockWholeDayOnBooking: true,
   overrides: [],
   serviceRules: DEFAULT_SERVICE_RULES,
   syncedBusyIntervals: [],
@@ -417,8 +420,46 @@ export interface AvailableTimeSlot {
   iso: string;
 }
 
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDateKey(value: unknown): value is string {
+  return typeof value === "string" && DATE_KEY_REGEX.test(value.trim());
+}
+
+function normalizeBusyInterval(raw: BusyInterval): BusyInterval | null {
+  if (!isValidDateKey(raw.startDate)) return null;
+  const startDate = raw.startDate.trim();
+  const endDate =
+    isValidDateKey(raw.endDate) && raw.endDate.trim() >= startDate
+      ? raw.endDate.trim()
+      : startDate;
+  const allDay = Boolean(raw.allDay || startDate !== endDate);
+
+  return {
+    ...raw,
+    startDate,
+    endDate,
+    allDay,
+    blockedStartTime: allDay ? undefined : raw.blockedStartTime,
+    blockedEndTime: allDay ? undefined : raw.blockedEndTime,
+  };
+}
+
 function isDateBetween(target: string, start: string, end: string): boolean {
-  return target >= start && target <= end;
+  if (!isValidDateKey(target) || !isValidDateKey(start)) return false;
+  const safeEnd = isValidDateKey(end) && end >= start ? end : start;
+  return target >= start && target <= safeEnd;
+}
+
+export function doDateRangesOverlap(
+  startA: string,
+  endA: string,
+  startB: string,
+  endB: string
+): boolean {
+  const safeEndA = isValidDateKey(endA) && endA >= startA ? endA : startA;
+  const safeEndB = isValidDateKey(endB) && endB >= startB ? endB : startB;
+  return startA <= safeEndB && safeEndA >= startB;
 }
 
 // Convertit les réservations Firestore en intervalles occupés actifs
@@ -438,7 +479,10 @@ export function extractActiveBusyIntervals(
     ) {
       continue;
     }
-    byId.set(synced.id, synced);
+    const normalized = normalizeBusyInterval(synced);
+    if (normalized) {
+      byId.set(normalized.id, normalized);
+    }
   }
 
   for (const b of bookingsDocs) {
@@ -460,7 +504,11 @@ export function extractActiveBusyIntervals(
       continue;
     }
 
-    let startDate = String(b.dateKey || b.startDate || "");
+    let startDate = isValidDateKey(b.dateKey)
+      ? b.dateKey.trim()
+      : isValidDateKey(b.startDate)
+      ? b.startDate.trim()
+      : "";
     if (!startDate && b.dateISO) {
       const parsed = new Date(String(b.dateISO));
       if (!Number.isNaN(parsed.getTime())) {
@@ -469,8 +517,34 @@ export function extractActiveBusyIntervals(
     }
     if (!startDate) continue;
 
-    const endDate = String(b.endDateKey || b.endDate || startDate);
-    const allDay = Boolean(b.isMultiDay || b.allDay || startDate !== endDate);
+    const rule = resolveServiceRuleForOffer(
+      {
+        id: b.offerId,
+        title: b.offerTitle,
+        categories: Array.isArray(b.categories) ? b.categories : undefined,
+      },
+      settings
+    );
+
+    let endDate = isValidDateKey(b.endDateKey)
+      ? b.endDateKey.trim()
+      : isValidDateKey(b.endDate)
+      ? b.endDate.trim()
+      : "";
+
+    if (!endDate || endDate < startDate) {
+      // Si la réservation est multi-jours (ex: retraite 7 jours) mais que endDateKey manquait, reconstruire la fin réelle
+      if (b.isMultiDay || rule.mode === "multiday") {
+        const spanDays = Math.max(1, rule.defaultDaysCount || 7);
+        endDate = addDaysToKey(startDate, spanDays - 1);
+      } else {
+        endDate = startDate;
+      }
+    }
+
+    const allDay = Boolean(
+      b.isMultiDay || b.allDay || startDate !== endDate || rule.mode === "multiday"
+    );
 
     let blockedStart = String(b.blockedStartTime || b.clientStartTime || "");
     let blockedEnd = String(b.blockedEndTime || b.clientEndTime || "");
@@ -487,17 +561,13 @@ export function extractActiveBusyIntervals(
           startMin = dt.getHours() * 60 + dt.getMinutes();
         }
       }
-      const rule = resolveServiceRuleForOffer(
-        { id: b.offerId, title: b.offerTitle },
-        settings
-      );
       blockedStart = minutesToTime(startMin - rule.prepBeforeMinutes);
       blockedEnd = minutesToTime(
         startMin + rule.clientDurationMinutes + rule.bufferAfterMinutes
       );
     }
 
-    byId.set(String(b.id), {
+    const normalized = normalizeBusyInterval({
       id: String(b.id),
       startDate,
       endDate,
@@ -510,6 +580,10 @@ export function extractActiveBusyIntervals(
       source: isB2B ? "entreprise" : "particulier",
       title: String(b.offerTitle || "Rendez-vous"),
     });
+
+    if (normalized) {
+      byId.set(normalized.id, normalized);
+    }
   }
 
   return Array.from(byId.values());
@@ -537,10 +611,13 @@ export function getDayAvailability(
   const isOpenedExceptionally = openOverrides.length > 0;
   const fullDayBlockOverride = blockOverrides.find((ov) => ov.allDay);
 
-  // Vérifier si un RDV multi-jours / journée entière bloque toute la journée
-  const fullDayBusy = busyIntervals.find(
-    (bi) => bi.allDay && isDateBetween(dateKey, bi.startDate, bi.endDate)
-  );
+  // Par défaut (blockWholeDayOnBooking !== false), dès qu'un créneau ou RDV existe sur un jour, toute la journée devient indisponible
+  const blockWholeDay = settings.blockWholeDayOnBooking !== false;
+  const fullDayBusy = blockWholeDay
+    ? busyIntervals.find((bi) => isDateBetween(dateKey, bi.startDate, bi.endDate))
+    : busyIntervals.find(
+        (bi) => bi.allDay && isDateBetween(dateKey, bi.startDate, bi.endDate)
+      );
 
   const baseSched =
     settings.weeklySchedule?.[weekday] ?? DEFAULT_WEEKLY_SCHEDULE[weekday];
@@ -758,20 +835,128 @@ export function isMultiDayRangeAvailable(
     }
   }
 
+  // Double vérification directe sur les intervalles occupés (empêche tout chevauchement multi-jours)
+  const overlappingInterval = busyIntervals.find((bi) =>
+    doDateRangesOverlap(startDateKey, endDateKey, bi.startDate, bi.endDate)
+  );
+  if (overlappingInterval) {
+    return {
+      available: false,
+      endDateKey,
+      conflictReason: `Conflit avec une réservation (${formatDateFrShort(
+        overlappingInterval.startDate
+      )})`,
+    };
+  }
+
   return { available: true, endDateKey };
 }
 
+// Vérifie strictement si un créneau horaire ou une plage multi-jours entre en conflit avec l'agenda
+export function checkRangeOrSlotConflict(
+  candidate: {
+    startDate: string;
+    endDate?: string;
+    allDay?: boolean;
+    blockedStartTime?: string;
+    blockedEndTime?: string;
+  },
+  settings: CalendarSettingsDoc,
+  busyIntervals: BusyInterval[],
+  todayKey: string = toDateKey(new Date())
+): { hasConflict: boolean; conflictDate?: string; reason?: string } {
+  if (!isValidDateKey(candidate.startDate)) {
+    return { hasConflict: true, reason: "Date invalide" };
+  }
+
+  const startDate = candidate.startDate;
+  const endDate =
+    isValidDateKey(candidate.endDate) && candidate.endDate >= startDate
+      ? candidate.endDate
+      : startDate;
+  const isAllDayOrMulti = Boolean(candidate.allDay || startDate !== endDate);
+
+  let cursor = startDate;
+  let safety = 0;
+  while (cursor <= endDate && safety < 90) {
+    const dayInfo = getDayAvailability(cursor, settings, busyIntervals, todayKey);
+
+    if (dayInfo.isBlockedAllDay) {
+      return {
+        hasConflict: true,
+        conflictDate: cursor,
+        reason: dayInfo.reasonClosed || `Journée du ${formatDateFrShort(cursor)} déjà réservée`,
+      };
+    }
+
+    if (isAllDayOrMulti) {
+      if (dayInfo.blockedRanges.length > 0) {
+        return {
+          hasConflict: true,
+          conflictDate: cursor,
+          reason: `Un rendez-vous existe déjà le ${formatDateFrShort(cursor)}`,
+        };
+      }
+    } else if (candidate.blockedStartTime && candidate.blockedEndTime) {
+      const candStart = timeToMinutes(candidate.blockedStartTime);
+      const candEnd = timeToMinutes(candidate.blockedEndTime);
+      const overlaps = dayInfo.blockedRanges.some(
+        (br) => candStart < br.end && candEnd > br.start
+      );
+      if (overlaps) {
+        return {
+          hasConflict: true,
+          conflictDate: cursor,
+          reason: `Créneau déjà réservé le ${formatDateFrShort(cursor)}`,
+        };
+      }
+    }
+
+    cursor = addDaysToKey(cursor, 1);
+    safety++;
+  }
+
+  // Vérification directe par intersection de plages de dates
+  if (isAllDayOrMulti) {
+    const overlap = busyIntervals.find((bi) =>
+      doDateRangesOverlap(startDate, endDate, bi.startDate, bi.endDate)
+    );
+    if (overlap) {
+      return {
+        hasConflict: true,
+        conflictDate: overlap.startDate,
+        reason: `Chevauchement avec une réservation existante (${formatDateFrShort(
+          overlap.startDate
+        )})`,
+      };
+    }
+  }
+
+  return { hasConflict: false };
+}
+
 // Synchronise un intervalle occupé public (sans données personnelles) dans settings/calendar
+// Lit toujours l'état le plus récent depuis Firestore pour ne jamais écraser les réservations existantes
 export async function syncPublicBusyInterval(
   interval: BusyInterval
 ): Promise<void> {
+  const normalized = normalizeBusyInterval(interval);
+  if (!normalized) return;
+
   try {
     const ref = doc(db, "settings", "calendar");
-    // Lecture légère via cache local si dispo
-    const currentList = cachedSettings?.syncedBusyIntervals ?? [];
-    const filtered = currentList.filter((item) => item.id !== interval.id);
+    const snap = await getDoc(ref);
+    const existingData = snap.exists()
+      ? (snap.data() as Partial<CalendarSettingsDoc>)
+      : null;
+
+    const currentList = Array.isArray(existingData?.syncedBusyIntervals)
+      ? existingData.syncedBusyIntervals
+      : cachedSettings?.syncedBusyIntervals ?? [];
+
+    const filtered = currentList.filter((item) => item.id !== normalized.id);
     const nextList =
-      interval.status === "rejected" ? filtered : [...filtered, interval];
+      normalized.status === "rejected" ? filtered : [...filtered, normalized];
 
     await setDoc(
       ref,
@@ -781,6 +966,13 @@ export async function syncPublicBusyInterval(
       },
       { merge: true }
     );
+
+    if (cachedSettings) {
+      cachedSettings = {
+        ...cachedSettings,
+        syncedBusyIntervals: nextList,
+      };
+    }
   } catch {
     // Ignorer silencieusement si les règles Firestore restreignent l'écriture client sur settings
   }
@@ -832,6 +1024,10 @@ export function useCalendarAvailability() {
             includePrepInsideWorkHours:
               typeof data.includePrepInsideWorkHours === "boolean"
                 ? data.includePrepInsideWorkHours
+                : true,
+            blockWholeDayOnBooking:
+              typeof data.blockWholeDayOnBooking === "boolean"
+                ? data.blockWholeDayOnBooking
                 : true,
             overrides: Array.isArray(data.overrides) ? data.overrides : [],
             serviceRules: {

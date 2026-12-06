@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   MONTH_NAMES_FR,
+  checkRangeOrSlotConflict,
   getAvailableSlotsForDay,
   getDayAvailability,
   isMultiDayRangeAvailable,
@@ -22,6 +23,7 @@ interface InteractiveCalendarProps {
   selectedStartDate?: string | null;
   selectedEndDate?: string | null;
   fixedDaysCount?: number;
+  requireFullDay?: boolean;
   onSelectDate?: (dateKey: string) => void;
   onSelectRange?: (startDate: string, endDate: string) => void;
 }
@@ -54,6 +56,7 @@ export function InteractiveCalendar({
   selectedStartDate,
   selectedEndDate,
   fixedDaysCount = 7,
+  requireFullDay = false,
   onSelectDate,
   onSelectRange,
 }: InteractiveCalendarProps) {
@@ -150,31 +153,35 @@ export function InteractiveCalendar({
           endDateIfClicked: check.endDateKey,
         });
       } else {
-        // Mode "flexible-range" (Devis Entreprise : toute journée ouverte sans RDV journée complète ni tous créneaux pris)
-        const hasFullHourCapacity =
-          dayAvail.isOpen &&
-          !dayAvail.isBlockedAllDay &&
-          getAvailableSlotsForDay(
-            key,
-            {
-              key: "b2b-probe",
-              label: "Devis",
-              mode: "slot",
-              clientDurationMinutes: 120,
-              prepBeforeMinutes: 0,
-              bufferAfterMinutes: 0,
-            },
-            settings,
-            busyIntervals,
-            todayKey
-          ).length > 0;
+        // Mode "flexible-range" (Devis Entreprise)
+        // Si le format exige une journée entière ou plusieurs jours, aucun créneau ne doit déjà être occupé ce jour-là
+        const hasPartialConflict = dayAvail.blockedRanges.length > 0;
+        const hasCapacity = requireFullDay
+          ? dayAvail.isOpen && !dayAvail.isBlockedAllDay && !hasPartialConflict
+          : dayAvail.isOpen &&
+            !dayAvail.isBlockedAllDay &&
+            getAvailableSlotsForDay(
+              key,
+              {
+                key: "b2b-probe",
+                label: "Devis",
+                mode: "slot",
+                clientDurationMinutes: 120,
+                prepBeforeMinutes: 0,
+                bufferAfterMinutes: 0,
+              },
+              settings,
+              busyIntervals,
+              todayKey
+            ).length > 0;
 
         map.set(key, {
-          selectable: hasFullHourCapacity,
+          selectable: hasCapacity,
           isOpenedExceptionally: dayAvail.isOpenedExceptionally,
-          hasPartialBusy: dayAvail.blockedRanges.length > 0,
-          reason: !hasFullHourCapacity
-            ? dayAvail.reasonClosed || "Indisponible"
+          hasPartialBusy: hasPartialConflict,
+          reason: !hasCapacity
+            ? dayAvail.reasonClosed ||
+              (hasPartialConflict ? "Déjà partiellement réservé" : "Indisponible")
             : undefined,
           endDateIfClicked: key,
         });
@@ -190,6 +197,7 @@ export function InteractiveCalendar({
     serviceRule,
     todayKey,
     fixedDaysCount,
+    requireFullDay,
   ]);
 
   const handleDayClick = (dateKey: string) => {
@@ -223,23 +231,19 @@ export function InteractiveCalendar({
       return;
     }
 
-    // Vérifier qu'aucun jour entre resolvedStartDate et dateKey n'est bloqué par un RDV accepté ou un blocage admin
-    let cursor = resolvedStartDate;
-    let hasConflict = false;
-    let safety = 0;
-    while (cursor <= dateKey && safety < 35) {
-      const info = getDayAvailability(cursor, settings, busyIntervals, todayKey);
-      if (info.isBlockedAllDay) {
-        hasConflict = true;
-        break;
-      }
-      const dt = parseDateKey(cursor);
-      dt.setDate(dt.getDate() + 1);
-      cursor = toDateKey(dt);
-      safety++;
-    }
+    // Vérifier strictement qu'aucun jour entre resolvedStartDate et dateKey n'a de réservation (journée entière, multi-jours OU créneau partiel)
+    const rangeConflict = checkRangeOrSlotConflict(
+      {
+        startDate: resolvedStartDate,
+        endDate: dateKey,
+        allDay: true,
+      },
+      settings,
+      busyIntervals,
+      todayKey
+    );
 
-    if (hasConflict) {
+    if (rangeConflict.hasConflict) {
       emitSelection(dateKey, dateKey);
     } else {
       emitSelection(resolvedStartDate, dateKey);

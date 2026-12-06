@@ -13,7 +13,7 @@ interface BookingPerson {
   fullName?: string;
 }
 
-function getEventTimestampMs(data: Record<string, any>): number | null {
+function getEventTimestampMs(data: Record<string, unknown>): number | null {
   if (typeof data.dateISO === "string" && data.dateISO.trim()) {
     const parsed = Date.parse(data.dateISO);
     if (!Number.isNaN(parsed)) {
@@ -40,7 +40,7 @@ function getEventTimestampMs(data: Record<string, any>): number | null {
   return null;
 }
 
-function classifyBooking(data: Record<string, any>):
+function classifyBooking(data: Record<string, unknown>):
   | "b2b_skip"
   | "retreat"
   | "workshop_conference"
@@ -104,25 +104,32 @@ function classifyBooking(data: Record<string, any>):
   return "individual_session";
 }
 
-function collectRecipients(data: Record<string, any>): BookingPerson[] {
+function collectRecipients(data: Record<string, unknown>): BookingPerson[] {
   const list: BookingPerson[] = [];
   if (typeof data.customerEmail === "string" && data.customerEmail.trim()) {
     list.push({
       email: data.customerEmail.trim(),
-      firstName: data.participantFirstName || "",
-      lastName: data.participantLastName || "",
-      fullName: data.customerName || "",
+      firstName: typeof data.participantFirstName === "string" ? data.participantFirstName : "",
+      lastName: typeof data.participantLastName === "string" ? data.participantLastName : "",
+      fullName: typeof data.customerName === "string" ? data.customerName : "",
     });
   }
   if (Array.isArray(data.participants)) {
     for (const p of data.participants) {
-      if (p && typeof p.email === "string" && p.email.trim()) {
-        list.push({
-          email: p.email.trim(),
-          firstName: p.firstName || "",
-          lastName: p.lastName || "",
-          fullName: p.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim(),
-        });
+      if (p && typeof p === "object" && typeof (p as Record<string, unknown>).email === "string") {
+        const part = p as Record<string, unknown>;
+        const email = String(part.email).trim();
+        if (email) {
+          const fn = typeof part.firstName === "string" ? part.firstName : "";
+          const ln = typeof part.lastName === "string" ? part.lastName : "";
+          const full = typeof part.fullName === "string" ? part.fullName : `${fn} ${ln}`.trim();
+          list.push({
+            email,
+            firstName: fn,
+            lastName: ln,
+            fullName: full,
+          });
+        }
       }
     }
   }
@@ -311,9 +318,11 @@ export async function GET(req: Request) {
     }
 
     return NextResponse.json({ ok: true, sentCount });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "Erreur exécution cron rappels";
     return NextResponse.json(
-      { error: err?.message || "Erreur exécution cron rappels" },
+      { error: message },
       { status: 500 }
     );
   }

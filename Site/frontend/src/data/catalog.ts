@@ -25,6 +25,8 @@ export interface CatalogItem {
   ribbon?: string;
   ctaLabel: string;
   requiresAccount?: boolean; // false uniquement pour les iBooks en accès autonome
+  downloadUrl?: string;
+  downloadFileName?: string;
 }
 
 export interface CatalogSection {

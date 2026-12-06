@@ -2,6 +2,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { useAuth, type AccountRole } from "../context/AuthContext";
+import {
+  formatSiretInput,
+  isValidEmail,
+  isValidPhone,
+  isValidSiret,
+  sanitizeInternalRedirect,
+  sanitizePersonNameInput,
+  sanitizePhoneInput,
+} from "../lib/validation";
 
 type AuthMode = "login" | "register" | "forgot" | "complete-phone";
 type UserUniverse = "particulier" | "entreprise";
@@ -66,9 +75,16 @@ export function AuthPage() {
   const navigate = useNavigate();
 
   const resolveDestination = (role: AccountRole): string => {
-    if (explicitRedirect) return explicitRedirect;
-    if (role === "entreprise" || role === "admin") return "/entreprises";
-    return "/particuliers";
+    const fallback =
+      role === "admin" || role === "superadmin"
+        ? "/admin"
+        : role === "entreprise"
+        ? "/entreprises"
+        : "/particuliers";
+    if (explicitRedirect) {
+      return sanitizeInternalRedirect(explicitRedirect, fallback);
+    }
+    return fallback;
   };
 
   useEffect(() => {
@@ -120,6 +136,47 @@ export function AuthPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    // Validations Poka-Yoke avant appel Firebase
+    if (mode !== "complete-phone" && !isValidEmail(email)) {
+      setErrorMsg("Veuillez saisir une adresse e-mail valide (ex. nom@domaine.fr).");
+      return;
+    }
+
+    if (mode === "register" || mode === "complete-phone") {
+      if (fullName.trim().length < 2) {
+        setErrorMsg("Veuillez indiquer votre prénom et votre nom (au moins 2 caractères).");
+        return;
+      }
+      if (!isValidPhone(phone)) {
+        setErrorMsg("Veuillez saisir un numéro de téléphone valide (entre 8 et 15 chiffres).");
+        return;
+      }
+    }
+
+    if (mode === "register") {
+      if (password.length < 6) {
+        setErrorMsg("Le mot de passe doit contenir au moins 6 caractères.");
+        return;
+      }
+      if (universe === "entreprise") {
+        if (companyName.trim().length < 2) {
+          setErrorMsg("Veuillez renseigner le nom de votre entreprise.");
+          return;
+        }
+        if (!hasNoSiretYet && !isValidSiret(siret)) {
+          setErrorMsg("Le numéro SIRET doit contenir exactement 14 chiffres.");
+          return;
+        }
+        if (hasNoSiretYet && adminMessage.trim().length < 10) {
+          setErrorMsg(
+            "Veuillez préciser votre activité et votre besoin (au moins 10 caractères)."
+          );
+          return;
+        }
+      }
+    }
+
     setSubmitting(true);
 
     try {
@@ -310,6 +367,8 @@ export function AuthPage() {
                   <input
                     type="text"
                     required
+                    maxLength={120}
+                    autoComplete="organization"
                     placeholder="Nom de votre société"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
@@ -319,16 +378,27 @@ export function AuthPage() {
 
                 {!hasNoSiretYet && (
                   <div>
-                    <label className="block text-sm font-semibold text-[#463256] mb-1.5">
-                      Numéro SIRET (14 chiffres) *
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-sm font-semibold text-[#463256]">
+                        Numéro SIRET (14 chiffres) *
+                      </label>
+                      <span
+                        className={`text-xs font-semibold ${
+                          isValidSiret(siret) ? "text-emerald-700" : "text-[#5b6963]"
+                        }`}
+                      >
+                        {siret.replace(/\D/g, "").length} / 14
+                      </span>
+                    </div>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={17}
                       required
                       placeholder="123 456 789 00012"
                       value={siret}
-                      onChange={(e) => setSiret(e.target.value)}
-                      className="w-full px-4 py-3 border border-[#dcd5c5] rounded-xl text-[15px] bg-white"
+                      onChange={(e) => setSiret(formatSiretInput(e.target.value))}
+                      className="w-full px-4 py-3 border border-[#dcd5c5] rounded-xl text-[15px] bg-white tracking-wide"
                     />
                   </div>
                 )}
@@ -373,9 +443,11 @@ export function AuthPage() {
                 <input
                   type="text"
                   required
+                  maxLength={80}
+                  autoComplete="name"
                   placeholder="Prénom et Nom"
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => setFullName(sanitizePersonNameInput(e.target.value))}
                   className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
                 />
               </div>
@@ -388,10 +460,12 @@ export function AuthPage() {
                 </label>
                 <input
                   type="email"
+                  inputMode="email"
+                  autoComplete="email"
                   required
                   placeholder="nom@domaine.fr"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => setEmail(e.target.value.trim())}
                   className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
                 />
               </div>
@@ -404,10 +478,13 @@ export function AuthPage() {
                 </label>
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={22}
                   required
                   placeholder="+262 692 00 00 00"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                   className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
                 />
               </div>
@@ -434,6 +511,9 @@ export function AuthPage() {
                     type={showPassword ? "text" : "password"}
                     required
                     minLength={6}
+                    autoComplete={
+                      mode === "login" ? "current-password" : "new-password"
+                    }
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

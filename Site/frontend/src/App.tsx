@@ -7,7 +7,6 @@ import { Footer } from "./components/layout/Footer";
 import { HomePage } from "./pages/HomePage";
 import { ParticuliersPage } from "./pages/ParticuliersPage";
 import { EntreprisesPage } from "./pages/EntreprisesPage";
-import { ConfirmationDevisPage } from "./pages/ConfirmationDevisPage";
 import { BoutiquePage } from "./pages/BoutiquePage";
 import { ProductDetailPage } from "./pages/ProductDetailPage";
 import { DemandeDevisPage } from "./pages/DemandeDevisPage";
@@ -19,6 +18,7 @@ import { MonEspacePage } from "./pages/MonEspacePage";
 import { MentionsLegalesPage } from "./pages/MentionsLegalesPage";
 import { PaiementPage } from "./pages/PaiementPage";
 import { AdminPage } from "./pages/AdminPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -50,7 +50,6 @@ export function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/particuliers" element={<ParticuliersPage />} />
                 <Route path="/entreprises" element={<EntreprisesPage />} />
-                <Route path="/confirmation-devis" element={<ConfirmationDevisPage />} />
                 <Route path="/demande-devis" element={<DemandeDevisPage />} />
                 <Route path="/boutique" element={<BoutiquePage />} />
                 <Route path="/boutique/:productId" element={<ProductDetailPage />} />
@@ -62,6 +61,7 @@ export function App() {
                 <Route path="/mentions-legales" element={<MentionsLegalesPage />} />
                 <Route path="/paiement" element={<PaiementPage />} />
                 <Route path="/admin" element={<AdminPage />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </main>
             <Footer />

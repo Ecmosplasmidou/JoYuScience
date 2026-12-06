@@ -31,7 +31,7 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
 
-export type AccountRole = "particulier" | "entreprise" | "admin";
+export type AccountRole = "particulier" | "entreprise" | "admin" | "superadmin";
 export type ApprovalStatus = "approved" | "pending" | "rejected";
 
 export interface UserProfile {
@@ -50,6 +50,7 @@ interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  isSuperAdmin: boolean;
   isAdmin: boolean;
   isEntreprise: boolean;
   isParticulier: boolean;
@@ -99,10 +100,17 @@ function resolveRoleAndRoles(
   rawRole: unknown,
   email: string
 ): { role: AccountRole; roles: AccountRole[] } {
-  const isAdminAccount =
-    email.trim().toLowerCase() === ADMIN_EMAIL || rawRole === "admin";
+  const isSuperAdminAccount =
+    email.trim().toLowerCase() === ADMIN_EMAIL || rawRole === "superadmin";
 
-  if (isAdminAccount) {
+  if (isSuperAdminAccount) {
+    return {
+      role: "superadmin",
+      roles: ["superadmin", "admin", "entreprise", "particulier"],
+    };
+  }
+
+  if (rawRole === "admin") {
     return {
       role: "admin",
       roles: ["admin", "entreprise", "particulier"],
@@ -515,9 +523,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null);
   };
 
-  const isAdmin =
-    profile?.role === "admin" ||
+  const isSuperAdmin =
+    profile?.role === "superadmin" ||
     (Boolean(user?.email) && user!.email!.trim().toLowerCase() === ADMIN_EMAIL);
+  const isAdmin = isSuperAdmin || profile?.role === "admin";
   const isEntreprise = isAdmin || profile?.role === "entreprise";
   const isParticulier = isAdmin || profile?.role === "particulier";
 
@@ -527,6 +536,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         profile,
         loading,
+        isSuperAdmin,
         isAdmin,
         isEntreprise,
         isParticulier,

@@ -8,18 +8,59 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
+  Calendar,
+  Lock,
   X,
 } from "lucide-react";
+import { loadStripe } from "@stripe/stripe-js";
+import {
+  Elements,
+  CardNumberElement,
+  CardExpiryElement,
+  CardCvcElement,
+  useStripe,
+  useElements,
+} from "@stripe/react-stripe-js";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../lib/firebase";
+import { postApiJson } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useCart, type CartItem } from "../context/CartContext";
-import { syncPublicBusyInterval } from "../lib/calendarEngine";
+import { parsePriceNumber, useCatalogProducts } from "../lib/useCatalogProducts";
+import {
+  checkRangeOrSlotConflict,
+  syncPublicBusyInterval,
+  useCalendarAvailability,
+} from "../lib/calendarEngine";
 import {
   detectNotificationKind,
   sendPersonalizedEmails,
   type NotificationKind,
 } from "../lib/emailNotifications";
+import { FULL_EMAIL_REGEX } from "../lib/validation";
+
+const STRIPE_PUBLISHABLE_KEY = (
+  import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || ""
+).trim();
+const stripePromise = STRIPE_PUBLISHABLE_KEY
+  ? loadStripe(STRIPE_PUBLISHABLE_KEY)
+  : null;
+
+const STRIPE_ELEMENT_OPTIONS = {
+  style: {
+    base: {
+      fontSize: "15px",
+      color: "#18221e",
+      fontFamily: "Inter, system-ui, -apple-system, sans-serif",
+      "::placeholder": {
+        color: "#8c9691",
+      },
+    },
+    invalid: {
+      color: "#b91c1c",
+    },
+  },
+};
 
 interface ParticipantData {
   firstName: string;
@@ -71,7 +112,6 @@ interface PaymentPopupState {
 
 const DRAFT_STORAGE_KEY = "joyu_checkout_draft_v1";
 const PENDING_PAYMENTS_STORAGE_KEY = "joyu_pending_payments_v1";
-const FULL_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 const UPSELL_IBOOK_JOYFOOD = {
   id: "ibook-joy-food",
@@ -112,11 +152,15 @@ function savePendingPaymentLocally(record: Record<string, unknown>) {
   }
 }
 
-export function PaiementPage() {
+function PaiementPageContent() {
+  const stripe = useStripe();
+  const elements = useElements();
   const [searchParams, setSearchParams] = useSearchParams();
   const offerParam = searchParams.get("offer");
   const { user, profile, loading } = useAuth();
   const { items: cartItems, updateQuantity, removeItem, clearCart } = useCart();
+  const { allItems: catalogItems } = useCatalogProducts();
+  const { settings: calendarSettings, busyIntervals } = useCalendarAvailability();
 
   const [draft, setDraft] = useState<CheckoutDraft | null>(() => {
     try {
@@ -134,9 +178,10 @@ export function PaiementPage() {
 
   const [directEmail, setDirectEmail] = useState("");
   const [payMethod, setPayMethod] = useState<"cb" | "paypal">("cb");
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvc, setCardCvc] = useState("");
+  const [cardNumberComplete, setCardNumberComplete] = useState(false);
+  const [cardExpiryComplete, setCardExpiryComplete] = useState(false);
+  const [cardCvcComplete, setCardCvcComplete] = useState(false);
+  const [cardFieldError, setCardFieldError] = useState<string | null>(null);
 
   const [upsellSelected, setUpsellSelected] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -183,13 +228,25 @@ export function PaiementPage() {
         source: "draft",
       });
     } else if (hasDirectOffer && offerParam) {
-      const isAutres = offerParam.toLowerCase().includes("autres");
-      const directId = isAutres ? "autres-ibooks" : "ibook-joy-food";
+      const low = offerParam.toLowerCase();
+      const matchedCatalog = catalogItems.find(
+        (c) =>
+          c.id.toLowerCase() === low ||
+          c.title.toLowerCase() === low ||
+          c.title.toLowerCase().includes(low)
+      );
+      const isAutres = low.includes("autres");
+      const directId =
+        matchedCatalog?.id || (isAutres ? "autres-ibooks" : "ibook-joy-food");
       if (!cartItems.some((c) => c.id === directId)) {
         list.push({
           id: directId,
-          title: offerParam,
-          price: isAutres ? 19.97 : 29.96,
+          title: matchedCatalog?.title || offerParam,
+          price: matchedCatalog
+            ? parsePriceNumber(matchedCatalog.price) || (isAutres ? 19.97 : 29.96)
+            : isAutres
+            ? 19.97
+            : 29.96,
           priceNote: "TTC",
           requiresAccount: false,
           quantity: directOfferQty,
@@ -294,21 +351,49 @@ export function PaiementPage() {
         }
       }
 
-      if (payMethod === "cb") {
-        const digitsCard = cardNumber.replace(/\D/g, "");
-        const digitsCvc = cardCvc.replace(/\D/g, "");
-        if (digitsCard.length < 12) {
+      if (payMethod === "paypal") {
+        failValidation(
+          "Le paiement PayPal sera activé dès réception de vos identifiants PayPal. Sélectionnez « Carte Bancaire » pour régler immédiatement via Stripe."
+        );
+        return;
+      }
+
+      if (!stripePromise || !stripe || !elements) {
+        failValidation(
+          "Le module de paiement sécurisé Stripe est en cours de chargement ou non configuré. Veuillez patienter quelques instants."
+        );
+        return;
+      }
+
+      if (cardFieldError) {
+        failValidation(cardFieldError);
+        return;
+      }
+
+      if (!cardNumberComplete || !cardExpiryComplete || !cardCvcComplete) {
+        failValidation(
+          "Veuillez renseigner complètement votre numéro de carte, sa date d’expiration et son code CVC."
+        );
+        return;
+      }
+
+      // Vérification finale de non-chevauchement dans le planning avant débit Stripe
+      if (isParticulier && draft?.dateKey) {
+        const conflict = checkRangeOrSlotConflict(
+          {
+            startDate: draft.dateKey,
+            endDate: draft.endDateKey || draft.dateKey,
+            allDay: Boolean(draft.allDay || draft.isMultiDay),
+            blockedStartTime: draft.blockedStartTime || draft.clientStartTime,
+            blockedEndTime: draft.blockedEndTime || draft.clientEndTime,
+          },
+          calendarSettings,
+          busyIntervals
+        );
+        if (conflict.hasConflict) {
           failValidation(
-            "Veuillez saisir un numéro de carte bancaire valide (au moins 12 chiffres)."
+            `Ce créneau n’est plus disponible (${conflict.reason || "déjà réservé"}). Aucun débit n’a été effectué — veuillez choisir une autre date.`
           );
-          return;
-        }
-        if (!/^(0[1-9]|1[0-2])\s*\/?\s*(\d{2}|\d{4})$/.test(cardExpiry.trim())) {
-          failValidation("Veuillez saisir une date d’expiration valide (MM / AA).");
-          return;
-        }
-        if (digitsCvc.length < 3) {
-          failValidation("Veuillez saisir un code de sécurité (CVC) valide.");
           return;
         }
       }
@@ -337,12 +422,16 @@ export function PaiementPage() {
           participants: draft.participants || [],
           items: summaryItems,
           estimatedTotalHT: totalAmount,
+          startDateKey: draft.dateKey || "",
+          endDateKey: draft.endDateKey || draft.dateKey || "",
           slotLabel: draft.slotLabel,
           status: "quote_sent",
         };
 
         const bookingPayload = {
           userId: user.uid,
+          bookingType: "entreprise",
+          quoteNumber: refCode,
           customerName: `${draft.ordererFirstName || ""} ${
             draft.ordererLastName || ""
           }`.trim(),
@@ -354,6 +443,17 @@ export function PaiementPage() {
           offerId: draft.offerId,
           offerTitle: `${draft.offerTitle} (${draft.companyName})`,
           dateISO: draft.slotIso,
+          dateKey: draft.dateKey || "",
+          endDateKey: draft.endDateKey || draft.dateKey || "",
+          isMultiDay: Boolean(
+            draft.isMultiDay ||
+              (draft.dateKey && draft.endDateKey && draft.dateKey !== draft.endDateKey)
+          ),
+          allDay: Boolean(
+            draft.allDay ||
+              draft.isMultiDay ||
+              (draft.dateKey && draft.endDateKey && draft.dateKey !== draft.endDateKey)
+          ),
           slotLabel: draft.slotLabel,
           amount: totalAmount,
           paymentMethod: "devis_b2b",
@@ -411,161 +511,168 @@ export function PaiementPage() {
           title: "Devis confirmé et envoyé",
           message: `Votre dossier (${refCode}) a bien été enregistré. Vous recevrez un e-mail de confirmation récapitulant l’ensemble des éléments à l’adresse ${draft.ordererEmail}.`,
         });
-      } else if (isParticulier && draft && user) {
-        const customerFullName = `${draft.firstName || ""} ${
-          draft.lastName || ""
-        }`.trim();
-        const refCode = `CMD-${new Date().getFullYear()}-${Math.floor(
-          1000 + Math.random() * 9000
-        )}`;
-
-        const bookingPayload = {
-          reference: refCode,
-          userId: user.uid,
-          bookingType: "particulier",
-          participantFirstName: draft.firstName,
-          participantLastName: draft.lastName,
-          customerName: customerFullName,
-          customerEmail: draft.email,
-          customerPhone: draft.phone,
-          participants: draft.participants || [],
-          offerId: draft.offerId,
-          offerTitle: draft.offerTitle,
-          dateISO: draft.slotIso,
-          slotLabel: draft.slotLabel,
-          dateKey: draft.dateKey || "",
-          endDateKey: draft.endDateKey || draft.dateKey || "",
-          isMultiDay: Boolean(draft.isMultiDay),
-          allDay: Boolean(draft.allDay),
-          clientStartTime: draft.clientStartTime || "",
-          clientEndTime: draft.clientEndTime || "",
-          blockedStartTime: draft.blockedStartTime || "",
-          blockedEndTime: draft.blockedEndTime || "",
-          clientDurationMinutes: draft.clientDurationMinutes || 60,
-          blockedDurationMinutes: draft.blockedDurationMinutes || 90,
-          amount: totalAmount,
-          paymentMethod: payMethod,
-          status: "pending",
-        };
-
-        const purchasePayload = {
-          reference: refCode,
-          userId: user.uid,
-          orderType: "particulier_rdv",
-          customerName: customerFullName || "Client Particulier",
-          customerEmail: draft.email || "",
-          customerPhone: draft.phone || "",
-          productId: draft.offerId,
-          productTitle: `${draft.offerTitle} (${draft.slotLabel})`,
-          quantity: draftQty,
-          amount: totalAmount,
-          paymentMethod: payMethod,
-        };
-
-        try {
-          const bookingDoc = await addDoc(collection(db, "bookings"), {
-            ...bookingPayload,
-            createdAt: serverTimestamp(),
-          });
-
-          if (draft.dateKey) {
-            await syncPublicBusyInterval({
-              id: bookingDoc.id,
-              startDate: draft.dateKey,
-              endDate: draft.endDateKey || draft.dateKey,
-              allDay: Boolean(draft.allDay || draft.isMultiDay),
-              blockedStartTime: draft.blockedStartTime,
-              blockedEndTime: draft.blockedEndTime,
-              clientStartTime: draft.clientStartTime,
-              clientEndTime: draft.clientEndTime,
-              status: "pending",
-              source: "particulier",
-              title: draft.offerTitle,
-            }).catch(() => {});
-          }
-
-          await addDoc(collection(db, "purchases"), {
-            ...purchasePayload,
-            createdAt: serverTimestamp(),
-          });
-        } catch (fsErr) {
-          console.warn(
-            "Écriture Firestore bloquée ou indisponible (repli local activé):",
-            fsErr
-          );
-          savePendingPaymentLocally({ bookingPayload, purchasePayload });
-        }
-
-        if (draft.email) {
-          const resolvedKind =
-            draft.notificationKind ||
-            detectNotificationKind({
-              isEntreprise: false,
-              categories: draft.categories,
-              title: draft.offerTitle,
-            });
-
-          await sendPersonalizedEmails({
-            kind: resolvedKind,
-            recipient: {
-              email: draft.email,
-              firstName: draft.firstName,
-              lastName: draft.lastName,
-              fullName: customerFullName,
-            },
-            extraParticipants: (draft.participants || []).map((p) => ({
-              email: p.email,
-              firstName: p.firstName,
-              lastName: p.lastName,
-            })),
-            offerTitle: draft.offerTitle,
-            bookingRef: refCode,
-            slotLabel: draft.slotLabel,
-            dateKey: draft.dateKey,
-            amountLabel: `${baseAmount.toFixed(2).replace(".", ",")} € TTC`,
-            accessUrl: `${window.location.origin}/mon-espace`,
-          }).catch((err) =>
-            console.error("Erreur envoi e-mail confirmation réservation:", err)
-          );
-        }
-
-        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
-        setDraft(null);
-        setConfirmed(true);
-        setPopup({
-          open: true,
-          status: "success",
-          reference: refCode,
-          title: "Paiement et séance confirmés",
-          message: `Votre règlement de ${totalAmount
-            .toFixed(2)
-            .replace(".", ",")} € TTC a bien été pris en compte. Vous recevrez un e-mail de confirmation à l’adresse ${
-            draft.email || recipientEmail
-          }.`,
-        });
       } else {
+        // Paiement intégré via Stripe (sans quitter la page)
         const refCode = `CMD-${new Date().getFullYear()}-${Math.floor(
           1000 + Math.random() * 9000
         )}`;
+        const cardNumberElement = elements?.getElement(CardNumberElement);
+        if (!stripe || !cardNumberElement) {
+          throw new Error(
+            "Le champ carte bancaire Stripe n’est pas prêt. Veuillez recharger la page."
+          );
+        }
 
-        for (const item of summaryItems) {
-          const itemTotal = Number((item.price * item.quantity).toFixed(2));
-          const itemPurchasePayload = {
+        const billingName = isParticulier
+          ? `${draft?.firstName || ""} ${draft?.lastName || ""}`.trim() ||
+            profile?.fullName ||
+            "Client JoYu Science"
+          : profile?.fullName || "Client JoYu Science";
+
+        const descriptionLabel = summaryItems
+          .map((item) =>
+            item.quantity > 1 ? `${item.title} (x${item.quantity})` : item.title
+          )
+          .join(", ");
+
+        const intentData = await postApiJson<{
+          ok: true;
+          clientSecret: string;
+          paymentIntentId: string;
+        }>("/api/create-payment-intent", {
+          amount: totalAmount,
+          currency: "eur",
+          customerEmail: recipientEmail.trim() || undefined,
+          description: upsellSelected
+            ? `${descriptionLabel} + ${activeUpsell.title}`
+            : descriptionLabel,
+          metadata: {
             reference: refCode,
-            userId: user ? user.uid : "guest",
-            orderType: "ibook",
-            customerName: profile?.fullName || "Client JoYu Science",
-            customerEmail: directEmail.trim(),
-            productId: item.id,
-            productTitle: item.title,
-            quantity: item.quantity,
-            amount: itemTotal,
-            downloadUrl: "/boutique",
+            customerName: billingName,
+            offerTitle: draft?.offerTitle || summaryItems[0]?.title || "Commande",
+            slotLabel: draft?.slotLabel || "",
+            bookingType: isParticulier ? "particulier" : "boutique",
+          },
+        });
+
+        const stripeResult = await stripe.confirmCardPayment(
+          intentData.clientSecret,
+          {
+            payment_method: {
+              card: cardNumberElement,
+              billing_details: {
+                name: billingName,
+                email: recipientEmail.trim() || undefined,
+                phone: draft?.phone || profile?.phone || undefined,
+              },
+            },
+          }
+        );
+
+        if (stripeResult.error) {
+          throw new Error(
+            stripeResult.error.message ||
+              "Votre carte bancaire a été refusée. Veuillez vérifier vos informations ou essayer une autre carte."
+          );
+        }
+
+        if (stripeResult.paymentIntent?.status !== "succeeded") {
+          throw new Error(
+            "Le paiement n’a pas pu être finalisé. Aucun débit définitif n’a été validé."
+          );
+        }
+
+        const stripePaymentIntentId = stripeResult.paymentIntent.id;
+
+        if (isParticulier && draft && user) {
+          const customerFullName = `${draft.firstName || ""} ${
+            draft.lastName || ""
+          }`.trim();
+
+          const bookingPayload = {
+            reference: refCode,
+            stripePaymentIntentId,
+            userId: user.uid,
+            bookingType: "particulier",
+            participantFirstName: draft.firstName,
+            participantLastName: draft.lastName,
+            customerName: customerFullName,
+            customerEmail: draft.email,
+            customerPhone: draft.phone,
+            participants: draft.participants || [],
+            offerId: draft.offerId,
+            offerTitle: draft.offerTitle,
+            dateISO: draft.slotIso,
+            slotLabel: draft.slotLabel,
+            dateKey: draft.dateKey || "",
+            endDateKey: draft.endDateKey || draft.dateKey || "",
+            isMultiDay: Boolean(
+              draft.isMultiDay ||
+                (draft.dateKey &&
+                  draft.endDateKey &&
+                  draft.dateKey !== draft.endDateKey)
+            ),
+            allDay: Boolean(
+              draft.allDay ||
+                draft.isMultiDay ||
+                (draft.dateKey &&
+                  draft.endDateKey &&
+                  draft.dateKey !== draft.endDateKey)
+            ),
+            clientStartTime: draft.clientStartTime || "",
+            clientEndTime: draft.clientEndTime || "",
+            blockedStartTime: draft.blockedStartTime || "",
+            blockedEndTime: draft.blockedEndTime || "",
+            clientDurationMinutes: draft.clientDurationMinutes || 60,
+            blockedDurationMinutes: draft.blockedDurationMinutes || 90,
+            amount: totalAmount,
+            paymentMethod: "stripe",
+            status: "confirmed",
+          };
+
+          const purchasePayload = {
+            reference: refCode,
+            stripePaymentIntentId,
+            userId: user.uid,
+            orderType: "particulier_rdv",
+            customerName: customerFullName || "Client Particulier",
+            customerEmail: draft.email || "",
+            customerPhone: draft.phone || "",
+            productId: draft.offerId,
+            productTitle: `${draft.offerTitle} (${draft.slotLabel})`,
+            quantity: draftQty,
+            amount: totalAmount,
+            paymentMethod: "stripe",
           };
 
           try {
+            const bookingDoc = await addDoc(collection(db, "bookings"), {
+              ...bookingPayload,
+              createdAt: serverTimestamp(),
+            });
+
+            if (draft.dateKey) {
+              await syncPublicBusyInterval({
+                id: bookingDoc.id,
+                startDate: draft.dateKey,
+                endDate: draft.endDateKey || draft.dateKey,
+                allDay: Boolean(
+                  draft.allDay ||
+                    draft.isMultiDay ||
+                    (draft.endDateKey && draft.endDateKey !== draft.dateKey)
+                ),
+                blockedStartTime: draft.blockedStartTime,
+                blockedEndTime: draft.blockedEndTime,
+                clientStartTime: draft.clientStartTime,
+                clientEndTime: draft.clientEndTime,
+                status: "confirmed",
+                source: "particulier",
+                title: draft.offerTitle,
+              }).catch(() => {});
+            }
+
             await addDoc(collection(db, "purchases"), {
-              ...itemPurchasePayload,
+              ...purchasePayload,
               createdAt: serverTimestamp(),
             });
           } catch (fsErr) {
@@ -573,89 +680,185 @@ export function PaiementPage() {
               "Écriture Firestore bloquée ou indisponible (repli local activé):",
               fsErr
             );
-            savePendingPaymentLocally(itemPurchasePayload);
+            savePendingPaymentLocally({ bookingPayload, purchasePayload });
           }
 
-          if (directEmail.trim()) {
-            const resolvedKind = detectNotificationKind({
-              isEntreprise: false,
-              title: item.title,
-            });
+          if (draft.email) {
+            const resolvedKind =
+              draft.notificationKind ||
+              detectNotificationKind({
+                isEntreprise: false,
+                categories: draft.categories,
+                title: draft.offerTitle,
+              });
 
             await sendPersonalizedEmails({
               kind: resolvedKind,
               recipient: {
-                email: directEmail.trim(),
-                fullName: profile?.fullName || undefined,
+                email: draft.email,
+                firstName: draft.firstName,
+                lastName: draft.lastName,
+                fullName: customerFullName,
               },
-              offerTitle: item.title,
+              extraParticipants: (draft.participants || []).map((p) => ({
+                email: p.email,
+                firstName: p.firstName,
+                lastName: p.lastName,
+              })),
+              offerTitle: draft.offerTitle,
               bookingRef: refCode,
-              slotLabel: item.slot,
-              amountLabel: `${itemTotal.toFixed(2).replace(".", ",")} € TTC`,
+              slotLabel: draft.slotLabel,
+              dateKey: draft.dateKey,
+              amountLabel: `${baseAmount.toFixed(2).replace(".", ",")} € TTC`,
               accessUrl: `${window.location.origin}/mon-espace`,
             }).catch((err) =>
-              console.error("Erreur envoi e-mail confirmation commande:", err)
+              console.error("Erreur envoi e-mail confirmation réservation:", err)
             );
           }
+
+          sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+          setDraft(null);
+          setConfirmed(true);
+          setPopup({
+            open: true,
+            status: "success",
+            reference: refCode,
+            title: "Paiement et séance confirmés",
+            message: `Votre règlement de ${totalAmount
+              .toFixed(2)
+              .replace(".", ",")} € TTC via Stripe a bien été validé. Vous recevrez un e-mail de confirmation à l’adresse ${
+              draft.email || recipientEmail
+            }.`,
+          });
+        } else {
+    for (const item of summaryItems) {
+            const itemTotal = Number((item.price * item.quantity).toFixed(2));
+            const catalogProduct = catalogItems.find((c) => c.id === item.id);
+            const resolvedDownloadUrl = catalogProduct?.downloadUrl || "";
+            const resolvedFileName = catalogProduct?.downloadFileName || "";
+            const itemPurchasePayload = {
+              reference: refCode,
+              stripePaymentIntentId,
+              userId: user ? user.uid : "guest",
+              orderType: "ibook",
+              customerName: profile?.fullName || "Client JoYu Science",
+              customerEmail: directEmail.trim(),
+              productId: item.id,
+              productTitle: item.title,
+              quantity: item.quantity,
+              amount: itemTotal,
+              paymentMethod: "stripe",
+              downloadUrl: resolvedDownloadUrl,
+              downloadFileName: resolvedFileName,
+            };
+
+            try {
+              await addDoc(collection(db, "purchases"), {
+                ...itemPurchasePayload,
+                createdAt: serverTimestamp(),
+              });
+            } catch (fsErr) {
+              console.warn(
+                "Écriture Firestore bloquée ou indisponible (repli local activé):",
+                fsErr
+              );
+              savePendingPaymentLocally(itemPurchasePayload);
+            }
+
+            if (directEmail.trim()) {
+              const resolvedKind = detectNotificationKind({
+                isEntreprise: false,
+                categories: catalogProduct?.categories,
+                title: item.title,
+              });
+
+              await sendPersonalizedEmails({
+                kind: resolvedKind,
+                recipient: {
+                  email: directEmail.trim(),
+                  fullName: profile?.fullName || undefined,
+                },
+                offerTitle: item.title,
+                bookingRef: refCode,
+                slotLabel: item.slot,
+                amountLabel: `${itemTotal.toFixed(2).replace(".", ",")} € TTC`,
+                accessUrl: resolvedDownloadUrl || `${window.location.origin}/mon-espace`,
+              }).catch((err) =>
+                console.error("Erreur envoi e-mail confirmation commande:", err)
+              );
+            }
+          }
+
+          setConfirmed(true);
+          setPopup({
+            open: true,
+            status: "success",
+            reference: refCode,
+            title: "Paiement confirmé",
+            message: `Votre règlement de ${totalAmount
+              .toFixed(2)
+              .replace(".", ",")} € TTC via Stripe a bien été validé. Vous recevrez un e-mail de confirmation à l’adresse ${directEmail.trim()}.`,
+          });
         }
 
-        setConfirmed(true);
-        setPopup({
-          open: true,
-          status: "success",
-          reference: refCode,
-          title: "Paiement confirmé",
-          message: `Votre règlement de ${totalAmount
-            .toFixed(2)
-            .replace(".", ",")} € TTC a bien été pris en compte. Vous recevrez un e-mail de confirmation à l’adresse ${directEmail.trim()}.`,
-        });
-      }
+        if (upsellSelected) {
+          const upsellTitle = `${activeUpsell.title} ${
+            activeUpsell.highlightGold || ""
+          }`.trim();
+          const upsellCatalog = catalogItems.find((c) => c.id === activeUpsell.id);
+          const upsellDownloadUrl = upsellCatalog?.downloadUrl || "";
+          const upsellFileName = upsellCatalog?.downloadFileName || "";
+          try {
+            await addDoc(collection(db, "purchases"), {
+              reference: refCode,
+              stripePaymentIntentId,
+              userId: user ? user.uid : "guest",
+              orderType: "ibook",
+              customerName: profile?.fullName || "Client JoYu Science",
+              customerEmail: recipientEmail.trim(),
+              productId: activeUpsell.id,
+              productTitle: upsellTitle,
+              quantity: 1,
+              amount: activeUpsell.price,
+              paymentMethod: "stripe",
+              downloadUrl: upsellDownloadUrl,
+              downloadFileName: upsellFileName,
+              createdAt: serverTimestamp(),
+            });
+          } catch {
+            savePendingPaymentLocally({
+              reference: refCode,
+              stripePaymentIntentId,
+              orderType: "ibook",
+              productId: activeUpsell.id,
+              productTitle: upsellTitle,
+              amount: activeUpsell.price,
+              customerEmail: recipientEmail.trim(),
+              downloadUrl: upsellDownloadUrl,
+              downloadFileName: upsellFileName,
+            });
+          }
 
-      if (upsellSelected) {
-        const upsellTitle = `${activeUpsell.title} ${
-          activeUpsell.highlightGold || ""
-        }`.trim();
-        try {
-          await addDoc(collection(db, "purchases"), {
-            userId: user ? user.uid : "guest",
-            orderType: "ibook",
-            customerName: profile?.fullName || "Client JoYu Science",
-            customerEmail: recipientEmail.trim(),
-            productId: activeUpsell.id,
-            productTitle: upsellTitle,
-            quantity: 1,
-            amount: activeUpsell.price,
-            downloadUrl: "/boutique",
-            createdAt: serverTimestamp(),
-          });
-        } catch {
-          savePendingPaymentLocally({
-            orderType: "ibook",
-            productId: activeUpsell.id,
-            productTitle: upsellTitle,
-            amount: activeUpsell.price,
-            customerEmail: recipientEmail.trim(),
-          });
-        }
-
-        if (recipientEmail.trim()) {
-          await sendPersonalizedEmails({
-            kind: "digital_product",
-            recipient: {
-              email: recipientEmail.trim(),
-              firstName: draft?.firstName || draft?.ordererFirstName,
-              lastName: draft?.lastName || draft?.ordererLastName,
-              fullName: profile?.fullName || undefined,
-            },
-            offerTitle: upsellTitle,
-            amountLabel: `${activeUpsell.price.toFixed(2).replace(".", ",")} € TTC`,
-            accessUrl: `${window.location.origin}/mon-espace`,
-          }).catch((err) =>
-            console.error(
-              "Erreur envoi e-mail confirmation iBook complémentaire:",
-              err
-            )
-          );
+          if (recipientEmail.trim()) {
+            await sendPersonalizedEmails({
+              kind: "digital_product",
+              recipient: {
+                email: recipientEmail.trim(),
+                firstName: draft?.firstName || draft?.ordererFirstName,
+                lastName: draft?.lastName || draft?.ordererLastName,
+                fullName: profile?.fullName || undefined,
+              },
+              offerTitle: upsellTitle,
+              bookingRef: refCode,
+              amountLabel: `${activeUpsell.price.toFixed(2).replace(".", ",")} € TTC`,
+              accessUrl: upsellDownloadUrl || `${window.location.origin}/mon-espace`,
+            }).catch((err) =>
+              console.error(
+                "Erreur envoi e-mail confirmation iBook complémentaire:",
+                err
+              )
+            );
+          }
         }
       }
 
@@ -1114,7 +1317,7 @@ export function PaiementPage() {
                           : "bg-[#faf8f3] border-[#dcd5c5] text-[#33403b]"
                       }`}
                     >
-                      Carte Bancaire (CB / Visa / Mastercard)
+                      Carte Bancaire (Stripe)
                     </button>
                     <button
                       type="button"
@@ -1124,7 +1327,7 @@ export function PaiementPage() {
                       }}
                       className={`py-3.5 px-4 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
                         payMethod === "paypal"
-                          ? "bg-white border-[#124837] text-[#124837] ring-2 ring-[#124837]/15"
+                          ? "bg-white border-[#003087] text-[#003087] ring-2 ring-[#003087]/15"
                           : "bg-[#faf8f3] border-[#dcd5c5] text-[#33403b]"
                       }`}
                     >
@@ -1138,58 +1341,103 @@ export function PaiementPage() {
                         <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
                           Numéro de carte *
                         </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          required
-                          value={cardNumber}
-                          onChange={(e) => {
-                            setFormError(null);
-                            setCardNumber(e.target.value);
-                          }}
-                          placeholder="4970 •••• •••• 4242"
-                          className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
-                        />
+                        <div className="w-full px-4 py-3.5 border border-[#dcd5c5] focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all">
+                          <CardNumberElement
+                            options={{
+                              ...STRIPE_ELEMENT_OPTIONS,
+                              showIcon: true,
+                              placeholder: "4970 •••• •••• 4242",
+                            }}
+                            onChange={(e) => {
+                              setFormError(null);
+                              setCardNumberComplete(e.complete);
+                              setCardFieldError(e.error ? e.error.message : null);
+                            }}
+                          />
+                        </div>
                       </div>
+
                       <div className="grid grid-cols-2 gap-4">
                         <div>
                           <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
-                            Expiration *
+                            Date d’expiration (MM / AA) *
                           </label>
-                          <input
-                            type="text"
-                            required
-                            value={cardExpiry}
-                            onChange={(e) => {
-                              setFormError(null);
-                              setCardExpiry(e.target.value);
-                            }}
-                            placeholder="09 / 28"
-                            className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
-                          />
+                          <div className="w-full px-3.5 py-3.5 border border-[#dcd5c5] focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all flex items-center gap-2.5">
+                            <Calendar className="w-4 h-4 text-[#96763f] shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <CardExpiryElement
+                                options={{
+                                  ...STRIPE_ELEMENT_OPTIONS,
+                                  placeholder: "MM / AA",
+                                }}
+                                onChange={(e) => {
+                                  setFormError(null);
+                                  setCardExpiryComplete(e.complete);
+                                  setCardFieldError(e.error ? e.error.message : null);
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <span className="block text-[11px] text-[#5b6963] mt-1">
+                            Le « / » s’insère automatiquement (ex. 1228 → 12 / 28).
+                          </span>
                         </div>
                         <div>
                           <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
                             CVC *
                           </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            required
-                            value={cardCvc}
-                            onChange={(e) => {
-                              setFormError(null);
-                              setCardCvc(e.target.value);
-                            }}
-                            placeholder="842"
-                            className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
-                          />
+                          <div className="w-full px-4 py-3.5 border border-[#dcd5c5] focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all">
+                            <CardCvcElement
+                              options={{
+                                ...STRIPE_ELEMENT_OPTIONS,
+                                placeholder: "842",
+                              }}
+                              onChange={(e) => {
+                                setFormError(null);
+                                setCardCvcComplete(e.complete);
+                                setCardFieldError(e.error ? e.error.message : null);
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
+
+                      {cardFieldError && (
+                        <p className="text-xs font-semibold text-red-700">
+                          {cardFieldError}
+                        </p>
+                      )}
+
+                      <p className="text-xs text-[#5b6963] flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-[#96763f] shrink-0" />
+                        <span>
+                          Vos données bancaires sont chiffrées et traitées directement par Stripe sans quitter cette page.
+                        </span>
+                      </p>
                     </div>
                   ) : (
-                    <div className="bg-[#faf8f3] border border-[#e4ded0] rounded-2xl p-5 mb-7 text-[15px] text-[#33403b] leading-relaxed">
-                      Vous serez redirigé vers votre espace sécurisé PayPal pour valider votre règlement en une fois ou en 4 échéances.
+                    <div className="bg-[#f4f7fc] border border-[#c8d8f0] rounded-2xl p-5 mb-7 space-y-3 text-sm text-[#18221e]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#003087] text-base">
+                          PayPal — Paiement comptant ou en 4x
+                        </span>
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-[#c8d8f0] text-[#003087]">
+                          En attente d’activation
+                        </span>
+                      </div>
+                      <p className="text-[#33403b] leading-relaxed">
+                        Le module PayPal est prêt à être connecté dès l’ajout de vos identifiants PayPal. En attendant, vous pouvez finaliser votre règlement immédiatement par Carte Bancaire sécurisée (Stripe).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormError(null);
+                          setPayMethod("cb");
+                        }}
+                        className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#0070ba] hover:bg-[#003087] text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        Payer par Carte Bancaire (Stripe) &rarr;
+                      </button>
                     </div>
                   )}
 
@@ -1257,13 +1505,17 @@ export function PaiementPage() {
 
                   <button
                     type="submit"
-                    disabled={submitting || confirmed}
+                    disabled={submitting || confirmed || (payMethod === "cb" && !stripe)}
                     className="w-full inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] disabled:opacity-60 text-white font-semibold text-base px-8 py-4 rounded-full transition-colors cursor-pointer"
                   >
                     {submitting
-                      ? "Validation en cours..."
+                      ? "Traitement du paiement sécurisé..."
                       : confirmed
                       ? "Paiement confirmé ✓"
+                      : payMethod === "paypal"
+                      ? `Payer ${totalAmount
+                          .toFixed(2)
+                          .replace(".", ",")} € avec PayPal →`
                       : `Confirmer et payer ${totalAmount
                           .toFixed(2)
                           .replace(".", ",")} € →`}
@@ -1288,5 +1540,13 @@ export function PaiementPage() {
         )}
       </section>
     </div>
+  );
+}
+
+export function PaiementPage() {
+  return (
+    <Elements stripe={stripePromise} options={{ locale: "fr" }}>
+      <PaiementPageContent />
+    </Elements>
   );
 }

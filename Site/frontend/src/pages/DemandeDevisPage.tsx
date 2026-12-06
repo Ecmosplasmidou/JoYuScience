@@ -21,6 +21,7 @@ import {
   useCatalogProducts,
 } from "../lib/useCatalogProducts";
 import {
+  checkRangeOrSlotConflict,
   formatDateFrLong,
   formatDateFrShort,
   parseDateKey,
@@ -29,8 +30,13 @@ import {
 } from "../lib/calendarEngine";
 import { InteractiveCalendar } from "../components/sections/InteractiveCalendar";
 import { sendPersonalizedEmails } from "../lib/emailNotifications";
+import {
+  FULL_EMAIL_REGEX,
+  isValidPhone,
+  sanitizePersonNameInput,
+  sanitizePhoneInput,
+} from "../lib/validation";
 
-const FULL_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const PENDING_QUOTES_STORAGE_KEY = "joyu_pending_b2b_quotes_v1";
 
 type DurationFormatOption =
@@ -218,14 +224,40 @@ export function DemandeDevisPage() {
     }
 
     const parsedParticipants = parseInt(participantsCount, 10);
-    if (Number.isNaN(parsedParticipants) || parsedParticipants < 1) {
+    if (Number.isNaN(parsedParticipants) || parsedParticipants < 1 || parsedParticipants > 500) {
       errors.participantsCount =
-        "Veuillez indiquer un nombre estimé de participants (au moins 1).";
+        "Veuillez indiquer un nombre estimé de participants (entre 1 et 500).";
+    }
+
+    if (phone.trim() && !isValidPhone(phone)) {
+      errors.contactName =
+        errors.contactName ||
+        "Si renseigné, le téléphone doit contenir au moins 8 chiffres.";
     }
 
     if (!startDateKey && !weekendOrFlexibleWish) {
       errors.dates =
         "Sélectionnez une date dans le calendrier ou cochez l’option de dates flexibles / week-end.";
+    } else if (startDateKey) {
+      const requiresFullOrMulti =
+        durationFormat === "Journée complète" ||
+        durationFormat === "Plusieurs jours consécutifs" ||
+        Boolean(endDateKey && endDateKey !== startDateKey);
+
+      const conflict = checkRangeOrSlotConflict(
+        {
+          startDate: startDateKey,
+          endDate: endDateKey || startDateKey,
+          allDay: requiresFullOrMulti,
+        },
+        settings,
+        busyIntervals
+      );
+      if (conflict.hasConflict) {
+        errors.dates = `La période choisie chevauche une indisponibilité (${
+          conflict.reason || "créneau déjà réservé"
+        }). Veuillez sélectionner d’autres dates.`;
+      }
     }
 
     if (!objectivesMessage.trim()) {
@@ -642,6 +674,8 @@ export function DemandeDevisPage() {
                 <input
                   type="text"
                   required
+                  maxLength={120}
+                  autoComplete="organization"
                   placeholder="Ex. Groupe Horizon Océan Indien"
                   value={companyName}
                   onChange={(e) => {
@@ -668,11 +702,13 @@ export function DemandeDevisPage() {
                 <input
                   type="text"
                   required
+                  maxLength={80}
+                  autoComplete="name"
                   placeholder="Ex. Claire Fontenay"
                   value={contactName}
                   onChange={(e) => {
                     clearFieldError("contactName");
-                    setContactName(e.target.value);
+                    setContactName(sanitizePersonNameInput(e.target.value));
                   }}
                   className={`w-full px-4 py-3.5 border rounded-xl text-[15px] bg-white ${
                     fieldErrors.contactName
@@ -693,12 +729,14 @@ export function DemandeDevisPage() {
                 </label>
                 <input
                   type="email"
+                  inputMode="email"
+                  autoComplete="email"
                   required
                   placeholder="c.fontenay@entreprise.fr"
                   value={email}
                   onChange={(e) => {
                     clearFieldError("email");
-                    setEmail(e.target.value);
+                    setEmail(e.target.value.trim());
                   }}
                   className={`w-full px-4 py-3.5 border rounded-xl text-[15px] bg-white ${
                     fieldErrors.email
@@ -720,9 +758,12 @@ export function DemandeDevisPage() {
                 </label>
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={22}
                   placeholder="Ex. +262 692 00 00 00"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                   className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px] bg-white"
                 />
               </div>
@@ -976,13 +1017,16 @@ export function DemandeDevisPage() {
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={500}
+                    step={1}
                     required
                     value={participantsCount}
                     onChange={(e) => {
                       clearFieldError("participantsCount");
-                      setParticipantsCount(e.target.value);
+                      const digits = e.target.value.replace(/\D/g, "");
+                      setParticipantsCount(digits ? String(Math.min(500, parseInt(digits, 10))) : "");
                     }}
                     className={`w-full px-4 py-3.5 border rounded-xl text-[15px] bg-white ${
                       fieldErrors.participantsCount
@@ -1048,6 +1092,10 @@ export function DemandeDevisPage() {
                   variant="plum"
                   settings={settings}
                   busyIntervals={busyIntervals}
+                  requireFullDay={
+                    durationFormat === "Journée complète" ||
+                    durationFormat === "Plusieurs jours consécutifs"
+                  }
                   serviceRule={serviceRule}
                   selectedStartDate={startDateKey}
                   selectedEndDate={endDateKey}

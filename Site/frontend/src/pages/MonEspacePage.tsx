@@ -1,63 +1,323 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import {
-  collection,
-  onSnapshot,
-  query,
-  where,
-  orderBy,
-} from "firebase/firestore";
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  Download,
+  FileText,
+  ShoppingBag,
+} from "lucide-react";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
+import {
+  useCatalogProducts,
+  type EnrichedCatalogItem,
+} from "../lib/useCatalogProducts";
+import { isSafeHref } from "../lib/validation";
+
+const PENDING_PAYMENTS_STORAGE_KEY = "joyu_pending_payments_v1";
+
+function toMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === "string") {
+    const parsed = Date.parse(ts);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (typeof ts === "object") {
+    const obj = ts as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === "function") return obj.toMillis();
+    if (typeof obj.seconds === "number") return obj.seconds * 1000;
+  }
+  return 0;
+}
+
+function normalizeMatchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function triggerFileDownload(url: string, fileName: string) {
+  if (!url || !isSafeHref(url)) return;
+
+  if (url.startsWith("data:")) {
+    try {
+      const [header, base64Data] = url.split(",");
+      const mimeMatch = header.match(/data:([^;]+);base64/i);
+      const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
+      const binary = atob(base64Data || "");
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = fileName || "guide-joyu-science.pdf";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+      return;
+    } catch {
+      // Fallback ci-dessous
+    }
+  }
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName || "guide-joyu-science.pdf";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function readLocalFallbackPurchases(
+  uid: string,
+  email: string
+): Array<Record<string, any>> {
+  try {
+    const raw = localStorage.getItem(PENDING_PAYMENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+
+    const emailLow = email.trim().toLowerCase();
+    const results: Array<Record<string, any>> = [];
+
+    for (let i = 0; i < parsed.length; i++) {
+      const entry = parsed[i];
+      const p = entry?.purchasePayload || entry;
+      if (!p || typeof p !== "object") continue;
+      if (p.paymentMethod === "devis_b2b" || p.orderType === "devis") continue;
+      if (!p.productTitle) continue;
+
+      const matchesUser =
+        (p.userId && p.userId === uid) ||
+        (emailLow &&
+          typeof p.customerEmail === "string" &&
+          p.customerEmail.trim().toLowerCase() === emailLow);
+
+      if (matchesUser) {
+        results.push({
+          ...p,
+          id: `local-${p.reference || i}-${p.productId || i}`,
+          createdAt: entry.savedLocallyAt || new Date().toISOString(),
+        });
+      }
+    }
+
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+function findMatchingCatalogItem(
+  purchase: Record<string, any>,
+  allItems: EnrichedCatalogItem[]
+): EnrichedCatalogItem | undefined {
+  const pid = String(purchase.productId || "").trim().toLowerCase();
+  if (pid) {
+    const byId = allItems.find((item) => item.id.toLowerCase() === pid);
+    if (byId) return byId;
+  }
+
+  const pTitle = normalizeMatchText(String(purchase.productTitle || ""));
+  if (!pTitle) return undefined;
+
+  return allItems.find((item) => {
+    const iTitle = normalizeMatchText(
+      `${item.title} ${item.highlightGold || ""}`
+    );
+    if (!iTitle) return false;
+    return (
+      iTitle === pTitle ||
+      pTitle.includes(iTitle) ||
+      iTitle.includes(pTitle)
+    );
+  });
+}
 
 export function MonEspacePage() {
   const { user, profile, loading, logout } = useAuth();
+  const { allItems } = useCatalogProducts();
+
   const [bookings, setBookings] = useState<Array<Record<string, any>>>([]);
-  const [purchases, setPurchases] = useState<Array<Record<string, any>>>([]);
+  const [purchasesByUid, setPurchasesByUid] = useState<
+    Array<Record<string, any>>
+  >([]);
+  const [purchasesByEmail, setPurchasesByEmail] = useState<
+    Array<Record<string, any>>
+  >([]);
   const [quotes, setQuotes] = useState<Array<Record<string, any>>>([]);
 
   const isEntreprise =
-    profile?.role === "entreprise" || profile?.role === "admin";
+    profile?.role === "entreprise" ||
+    profile?.role === "admin" ||
+    profile?.role === "superadmin";
 
   useEffect(() => {
     if (!user) return;
 
     const unsubBook = onSnapshot(
-      query(
-        collection(db, "bookings"),
-        where("userId", "==", user.uid),
-        orderBy("createdAt", "desc")
-      ),
-      (snap) => setBookings(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      query(collection(db, "bookings"), where("userId", "==", user.uid)),
+      (snap) => {
+        const list: Array<Record<string, any>> = snap.docs
+          .map(
+            (d) =>
+              ({ id: d.id, ...(d.data() as Record<string, any>) }) as Record<
+                string,
+                any
+              >
+          )
+          .filter((b) => b.paymentMethod !== "devis_b2b")
+          .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        setBookings(list);
+      },
       () => {}
     );
 
-    const unsubPurch = onSnapshot(
-      query(
-        collection(db, "purchases"),
-        where("userId", "==", user.uid),
-        orderBy("createdAt", "desc")
-      ),
-      (snap) => setPurchases(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    const unsubPurchUid = onSnapshot(
+      query(collection(db, "purchases"), where("userId", "==", user.uid)),
+      (snap) => {
+        setPurchasesByUid(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Record<string, any>),
+          }))
+        );
+      },
       () => {}
     );
+
+    const userEmail = (user.email || profile?.email || "").trim();
+    const unsubPurchEmail = userEmail
+      ? onSnapshot(
+          query(
+            collection(db, "purchases"),
+            where("customerEmail", "==", userEmail)
+          ),
+          (snap) => {
+            setPurchasesByEmail(
+              snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Record<string, any>),
+              }))
+            );
+          },
+          () => {}
+        )
+      : () => {};
 
     const unsubQuotes = onSnapshot(
-      query(
-        collection(db, "b2b_quotes"),
-        where("userId", "==", user.uid),
-        orderBy("createdAt", "desc")
-      ),
-      (snap) => setQuotes(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      query(collection(db, "b2b_quotes"), where("userId", "==", user.uid)),
+      (snap) => {
+        const list: Array<Record<string, any>> = snap.docs
+          .map(
+            (d) =>
+              ({ id: d.id, ...(d.data() as Record<string, any>) }) as Record<
+                string,
+                any
+              >
+          )
+          .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        setQuotes(list);
+      },
       () => {}
     );
 
     return () => {
       unsubBook();
-      unsubPurch();
+      unsubPurchUid();
+      unsubPurchEmail();
       unsubQuotes();
     };
-  }, [user]);
+  }, [user, profile?.email]);
+
+  // Fusionne achats Firestore (uid + email) et repli local, hors demandes de devis
+  const paidPurchases = useMemo(() => {
+    if (!user) return [];
+    const byKey = new Map<string, Record<string, any>>();
+
+    for (const p of [...purchasesByUid, ...purchasesByEmail]) {
+      if (p.paymentMethod === "devis_b2b" || p.orderType === "devis") continue;
+      byKey.set(String(p.id), p);
+    }
+
+    const localFallbacks = readLocalFallbackPurchases(
+      user.uid,
+      user.email || profile?.email || ""
+    );
+    for (const lp of localFallbacks) {
+      const alreadyPresent = Array.from(byKey.values()).some(
+        (existing) =>
+          existing.reference &&
+          lp.reference &&
+          existing.reference === lp.reference &&
+          existing.productId === lp.productId
+      );
+      if (!alreadyPresent) {
+        byKey.set(String(lp.id), lp);
+      }
+    }
+
+    return Array.from(byKey.values())
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+      .map((p) => {
+        const catalogMatch = findMatchingCatalogItem(p, allItems);
+        const resolvedDownloadUrl =
+          (catalogMatch?.downloadUrl && isSafeHref(catalogMatch.downloadUrl)
+            ? catalogMatch.downloadUrl
+            : "") ||
+          (typeof p.downloadUrl === "string" &&
+          p.downloadUrl !== "/boutique" &&
+          isSafeHref(p.downloadUrl)
+            ? p.downloadUrl
+            : "");
+
+        const resolvedFileName =
+          catalogMatch?.downloadFileName ||
+          (typeof p.downloadFileName === "string" ? p.downloadFileName : "") ||
+          `${String(catalogMatch?.id || p.productId || "guide-joyu")}.pdf`;
+
+        const titleLow = String(p.productTitle || "").toLowerCase();
+        const isDigital =
+          p.orderType === "ibook" ||
+          Boolean(catalogMatch?.categories.includes("ibooks")) ||
+          catalogMatch?.sectionNumber === "01" ||
+          titleLow.includes("ibook") ||
+          titleLow.includes("e-book") ||
+          titleLow.includes("ebook") ||
+          Boolean(resolvedDownloadUrl);
+
+        return {
+          ...p,
+          _catalogMatch: catalogMatch,
+          _isDigital: isDigital,
+          _downloadUrl: resolvedDownloadUrl,
+          _downloadFileName: resolvedFileName,
+        } as Record<string, any> & {
+          _catalogMatch: EnrichedCatalogItem | undefined;
+          _isDigital: boolean;
+          _downloadUrl: string;
+          _downloadFileName: string;
+        };
+      });
+  }, [user, profile?.email, purchasesByUid, purchasesByEmail, allItems]);
+
+  const purchasedEbooks = useMemo(
+    () => paidPurchases.filter((p) => p._isDigital),
+    [paidPurchases]
+  );
 
   if (loading) {
     return (
@@ -70,6 +330,166 @@ export function MonEspacePage() {
   if (!user) {
     return <Navigate to="/connexion?redirect=/mon-espace" replace />;
   }
+
+  const renderEbooksDownloadCard = () => {
+    if (purchasedEbooks.length === 0) return null;
+
+    return (
+      <div className="bg-gradient-to-br from-[#faf8f3] to-white border-2 border-[#bfa36f] rounded-[24px] p-6 sm:p-8 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4ded0] pb-4">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-xl bg-[#124837] text-[#e5cf9e] inline-flex items-center justify-center shrink-0">
+              <BookOpen className="w-5 h-5" />
+            </span>
+            <div>
+              <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-[#96763f]">
+                Bibliothèque numérique
+              </span>
+              <h2 className="font-heading text-2xl font-medium text-[#124837]">
+                Mes e-books &amp; guides à télécharger ({purchasedEbooks.length})
+              </h2>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {purchasedEbooks.map((eb) => (
+            <div
+              key={`eb-${eb.id}`}
+              className="bg-white border border-[#e4ded0] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-xs"
+            >
+              <div className="flex items-start gap-3.5">
+                {eb._catalogMatch?.image && (
+                  <img
+                    src={eb._catalogMatch.image}
+                    alt={eb.productTitle}
+                    className="w-16 h-16 rounded-xl object-cover border border-[#e4ded0] shrink-0"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <strong className="block font-heading text-lg font-medium text-[#124837] leading-snug">
+                    {eb.productTitle}
+                  </strong>
+                  <span className="block text-xs text-[#5b6963] mt-1">
+                    {eb.reference ? `Réf. ${eb.reference} • ` : ""}
+                    {Number(eb.amount || 0)
+                      .toFixed(2)
+                      .replace(".", ",")}{" "}
+                    € TTC
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[#efeae0] flex items-center justify-between gap-3">
+                {eb._downloadUrl ? (
+                  <>
+                    <span className="text-xs text-[#5b6963] truncate">
+                      {eb._downloadFileName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerFileDownload(
+                          eb._downloadUrl,
+                          eb._downloadFileName
+                        )
+                      }
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      <Download className="w-4 h-4 text-[#e5cf9e]" />
+                      Télécharger mon e-book
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full">
+                    Fichier en cours de mise en ligne par l’administrateur
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderPurchasedProductsCard = () => (
+    <div className="bg-white border border-[#e4ded0] rounded-[24px] p-7 shadow-xs space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-heading text-2xl font-medium text-[#124837] inline-flex items-center gap-2.5">
+          <ShoppingBag className="w-5 h-5 text-[#96763f]" />
+          <span>Mes produits achetés ({paidPurchases.length})</span>
+        </h2>
+      </div>
+
+      {paidPurchases.length === 0 ? (
+        <p className="text-[15px] text-[#5b6963]">
+          Aucun achat enregistré pour le moment.{" "}
+          <Link
+            to="/boutique"
+            className="text-[#124837] font-semibold underline"
+          >
+            Découvrir la boutique &rarr;
+          </Link>
+        </p>
+      ) : (
+        <ul className="divide-y divide-[#efeae0] text-[15px]">
+          {paidPurchases.map((p) => (
+            <li
+              key={p.id}
+              className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <strong className="text-[#18221e]">{p.productTitle}</strong>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Payé
+                  </span>
+                </div>
+                <div className="text-xs text-[#5b6963] flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  {p.reference && <span>Réf. {p.reference}</span>}
+                  {Number(p.quantity || 1) > 1 && (
+                    <span>Quantité : {p.quantity}</span>
+                  )}
+                  <span className="font-semibold text-[#124837]">
+                    {Number(p.amount || 0)
+                      .toFixed(2)
+                      .replace(".", ",")}{" "}
+                    € TTC
+                  </span>
+                </div>
+              </div>
+
+              {p._isDigital && (
+                <div className="shrink-0">
+                  {p._downloadUrl ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerFileDownload(
+                          p._downloadUrl,
+                          p._downloadFileName
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#e5cf9e]" />
+                      Télécharger l’e-book
+                    </button>
+                  ) : (
+                    <span className="inline-block text-xs text-[#5b6963] bg-[#faf8f3] border border-[#e4ded0] px-3 py-1.5 rounded-full">
+                      Fichier bientôt disponible
+                    </span>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 
   return (
     <div>
@@ -99,7 +519,8 @@ export function MonEspacePage() {
                 : profile?.fullName || "Mon espace"}
             </h1>
             <p className="text-[15px] text-[#5b6963] mt-1.5">
-              Contact : <strong className="text-[#18221e]">{profile?.fullName}</strong> •{" "}
+              Contact :{" "}
+              <strong className="text-[#18221e]">{profile?.fullName}</strong> •{" "}
               {profile?.email}
               {isEntreprise && profile?.siret
                 ? ` • SIRET : ${profile.siret}`
@@ -118,6 +539,8 @@ export function MonEspacePage() {
       </section>
 
       <section className="max-w-[1100px] mx-auto px-5 md:px-8 py-12 pb-24 space-y-10">
+        {renderEbooksDownloadCard()}
+
         {isEntreprise ? (
           <>
             <div className="bg-[#f8f6fb] border border-[#e2d9ea] rounded-2xl p-5 text-[15px] text-[#33403b]">
@@ -128,8 +551,11 @@ export function MonEspacePage() {
 
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-                <h2 className="font-heading text-2xl font-medium text-[#463256]">
-                  Mes demandes de devis &amp; interventions ({quotes.length})
+                <h2 className="font-heading text-2xl font-medium text-[#463256] inline-flex items-center gap-2.5">
+                  <FileText className="w-5 h-5 text-[#96763f]" />
+                  <span>
+                    Mes demandes de devis &amp; interventions ({quotes.length})
+                  </span>
                 </h2>
                 <Link
                   to="/demande-devis"
@@ -215,12 +641,15 @@ export function MonEspacePage() {
                 </div>
               )}
             </div>
+
+            {paidPurchases.length > 0 && renderPurchasedProductsCard()}
           </>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
             <div className="bg-white border border-[#e4ded0] rounded-[24px] p-7 shadow-xs space-y-4">
-              <h2 className="font-heading text-2xl font-medium text-[#124837]">
-                Mes rendez-vous ({bookings.length})
+              <h2 className="font-heading text-2xl font-medium text-[#124837] inline-flex items-center gap-2.5">
+                <Calendar className="w-5 h-5 text-[#96763f]" />
+                <span>Mes rendez-vous ({bookings.length})</span>
               </h2>
               {bookings.length === 0 ? (
                 <p className="text-[15px] text-[#5b6963]">
@@ -268,38 +697,7 @@ export function MonEspacePage() {
               )}
             </div>
 
-            <div className="bg-white border border-[#e4ded0] rounded-[24px] p-7 shadow-xs space-y-4">
-              <h2 className="font-heading text-2xl font-medium text-[#124837]">
-                Mes guides numériques ({purchases.length})
-              </h2>
-              {purchases.length === 0 ? (
-                <p className="text-[15px] text-[#5b6963]">
-                  Aucun guide commandé pour le moment.{" "}
-                  <Link
-                    to="/boutique?filter=sans-compte"
-                    className="text-[#124837] font-semibold underline"
-                  >
-                    Découvrir nos éditions Joy Food® &rarr;
-                  </Link>
-                </p>
-              ) : (
-                <ul className="divide-y divide-[#efeae0] text-[15px]">
-                  {purchases.map((p) => (
-                    <li
-                      key={p.id}
-                      className="py-3.5 flex items-center justify-between gap-3"
-                    >
-                      <span className="font-medium text-[#18221e]">
-                        {p.productTitle}
-                      </span>
-                      <span className="text-sm font-semibold text-[#124837] shrink-0">
-                        {p.amount} €
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            {renderPurchasedProductsCard()}
           </div>
         )}
       </section>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -8,7 +9,17 @@ import {
   updateDoc,
   serverTimestamp,
 } from "firebase/firestore";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+} from "firebase/auth";
+import {
+  getDownloadURL,
+  ref as storageRef,
+  uploadBytesResumable,
+} from "firebase/storage";
 import {
   ShieldCheck,
   Calendar,
@@ -30,9 +41,13 @@ import {
   Info,
   CheckCircle2,
   AlertCircle,
+  Upload,
+  Download,
+  UserPlus,
+  Plus,
 } from "lucide-react";
-import { auth, db } from "../lib/firebase";
-import { useAuth } from "../context/AuthContext";
+import { auth, db, getSecondaryAuth, storage } from "../lib/firebase";
+import { useAuth, type AccountRole } from "../context/AuthContext";
 import { CATALOG_SECTIONS } from "../data/catalog";
 import { AdminCalendarManager } from "../components/sections/AdminCalendarManager";
 import {
@@ -44,6 +59,7 @@ import {
   detectNotificationKind,
   sendPersonalizedEmails,
 } from "../lib/emailNotifications";
+import { isSafeHref } from "../lib/validation";
 
 const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "")
   .trim()
@@ -88,7 +104,73 @@ const AVAILABLE_CATEGORIES: Array<{
 
 type AdminTab = "agenda" | "bookings" | "orders" | "approvals" | "clients" | "catalog";
 type OrderCategoryFilter = "all" | "particuliers" | "entreprises" | "ibooks";
-type ClientRoleFilter = "all" | "particulier" | "entreprise";
+type ClientRoleFilter = "all" | "particulier" | "entreprise" | "admin";
+
+const SECTION_PRESETS = [
+  { number: "01", title: "iBooks & Guides Numériques" },
+  { number: "02", title: "Coaching & Accompagnements" },
+  { number: "03", title: "Retraites & Séminaires" },
+  { number: "04", title: "Solutions Entreprises" },
+  { number: "05", title: "Breathwork & Respiration" },
+  { number: "06", title: "Joy Food®" },
+];
+
+const SHORT_ID_PRESETS = [
+  { value: "__auto__", label: "Générer automatiquement depuis le nom du produit" },
+  { value: "ibook-joy-food", label: "ibook-joy-food (iBook principal Joy Food®)" },
+  { value: "autres-ibooks", label: "autres-ibooks (Pack / Autres iBooks)" },
+  { value: "seance-decouverte", label: "seance-decouverte (Séance découverte)" },
+  { value: "coaching-individuel", label: "coaching-individuel (Coaching individuel)" },
+  { value: "breathwork-individuel", label: "breathwork-individuel (Breathwork individuel)" },
+  { value: "breathwork-collectif", label: "breathwork-collectif (Breathwork collectif)" },
+  { value: "accompagnement-nutritionnel", label: "accompagnement-nutritionnel (Joy Food® individuel)" },
+  { value: "atelier-joy-food", label: "atelier-joy-food (Atelier Joy Food®)" },
+  { value: "retraite-joyu-reset", label: "retraite-joyu-reset (Retraite 7 jours)" },
+  { value: "formation-entreprise", label: "formation-entreprise (Formation B2B)" },
+  { value: "team-building", label: "team-building (Team Building B2B)" },
+  { value: "seminaire-entreprise", label: "seminaire-entreprise (Séminaire B2B)" },
+];
+
+const DURATION_PRESETS = [
+  "Accès immédiat",
+  "1 h*",
+  "1 h 30*",
+  "2 h*",
+  "Demi-journée (3 h 30)",
+  "Journée complète",
+  "7 jours consécutifs",
+  "Sur mesure",
+];
+
+const PRICE_NOTE_PRESETS = [
+  "TTC • Accès immédiat",
+  "TTC • 1 h*",
+  "TTC • 1 h 30*",
+  "TTC • 2 h*",
+  "TTC • 7 jours",
+  "HT • Sur devis",
+  "HT / jour",
+];
+
+const TAG_PRESETS = [
+  "iBook • Guide numérique",
+  "Individuel • 1 h*",
+  "Individuel • 1 h 30*",
+  "Collectif • 2 h*",
+  "Retraite • 7 jours",
+  "Atelier • Particuliers",
+  "Entreprise • Sur devis",
+];
+
+function slugifyProductId(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
 
 interface CatalogProductDoc {
   id: string;
@@ -105,6 +187,8 @@ interface CatalogProductDoc {
   sectionTitle: string;
   tag: string;
   universe: string;
+  downloadUrl?: string;
+  downloadFileName?: string;
 }
 
 function toMillis(ts: unknown): number {
@@ -116,8 +200,18 @@ function toMillis(ts: unknown): number {
 }
 
 function parsePriceInt(raw: string): number {
-  const num = parseInt(raw.replace(/[^\d-]/g, ""), 10);
-  return Number.isNaN(num) ? 0 : num;
+  const cleaned = raw.replace(/[^\d.,-]/g, "").replace(",", ".");
+  const num = parseFloat(cleaned);
+  return Number.isNaN(num) ? 0 : Math.max(0, Number(num.toFixed(2)));
+}
+
+function readLocalFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Impossible de lire le fichier sélectionné."));
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  });
 }
 
 function readLocalImageAsDataUrl(file: File): Promise<string> {
@@ -148,12 +242,13 @@ function readLocalImageAsDataUrl(file: File): Promise<string> {
 }
 
 export function AdminPage() {
-  const { user, loading } = useAuth();
+  const { user, profile, loading, isAdmin, isSuperAdmin } = useAuth();
   const [tab, setTab] = useState<AdminTab>("agenda");
 
   // Références pour le défilement automatique vers la zone de modification
   const catalogFormRef = useRef<HTMLFormElement | null>(null);
   const prodTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const ibookFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Connexion admin
   const [adminEmailInput, setAdminEmailInput] = useState(ADMIN_EMAIL);
@@ -209,6 +304,11 @@ export function AdminPage() {
   const [prodSectionTitle, setProdSectionTitle] = useState("Joy Food®");
   const [prodTag, setProdTag] = useState("Individuel • 1 h*");
   const [prodUniverse, setProdUniverse] = useState("particuliers");
+  const [ibookFileSourceMode, setIbookFileSourceMode] = useState<"local" | "url">("local");
+  const [prodDownloadUrl, setProdDownloadUrl] = useState("");
+  const [prodDownloadFileName, setProdDownloadFileName] = useState("");
+  const [uploadingIbookFile, setUploadingIbookFile] = useState(false);
+  const [uploadIbookProgress, setUploadIbookProgress] = useState<number>(0);
 
   const [catalogStatus, setCatalogStatus] = useState<{
     type: "success" | "error";
@@ -216,8 +316,36 @@ export function AdminPage() {
   } | null>(null);
   const [savingProduct, setSavingProduct] = useState(false);
 
+  // Gestion CRUD Comptes (Admin / Superadmin)
+  const [showAddUserForm, setShowAddUserForm] = useState(false);
+  const [newUserFullName, setNewUserFullName] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [newUserPhone, setNewUserPhone] = useState("");
+  const [newUserRole, setNewUserRole] = useState<AccountRole>("particulier");
+  const [newUserCompany, setNewUserCompany] = useState("");
+  const [newUserSiret, setNewUserSiret] = useState("");
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [adminActionBanner, setAdminActionBanner] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  // Gestion CRUD Commandes manuelles
+  const [showAddOrderForm, setShowAddOrderForm] = useState(false);
+  const [newOrderUserId, setNewOrderUserId] = useState("");
+  const [newOrderCustomerName, setNewOrderCustomerName] = useState("");
+  const [newOrderCustomerEmail, setNewOrderCustomerEmail] = useState("");
+  const [newOrderProductId, setNewOrderProductId] = useState("");
+  const [newOrderAmount, setNewOrderAmount] = useState("29.96");
+  const [newOrderQty, setNewOrderQty] = useState("1");
+  const [creatingOrder, setCreatingOrder] = useState(false);
+
   const isAuthorizedAdmin =
-    Boolean(user) && (user?.email || "").trim().toLowerCase() === ADMIN_EMAIL;
+    Boolean(user) &&
+    (isAdmin ||
+      isSuperAdmin ||
+      (user?.email || "").trim().toLowerCase() === ADMIN_EMAIL);
 
   useEffect(() => {
     if (!isAuthorizedAdmin) return;
@@ -287,6 +415,9 @@ export function AdminPage() {
           sectionTitle: String(data.sectionTitle ?? ""),
           tag: String(data.tag ?? ""),
           universe: String(data.universe ?? "particuliers"),
+          downloadUrl: typeof data.downloadUrl === "string" ? data.downloadUrl : "",
+          downloadFileName:
+            typeof data.downloadFileName === "string" ? data.downloadFileName : "",
         };
       });
       setCatalogProducts(items);
@@ -314,6 +445,8 @@ export function AdminPage() {
     const merged = [
       ...fromPurchases.map((p) => ({
         id: `pur-${p.id}`,
+        docId: String(p.id),
+        collectionName: "purchases" as const,
         title: p.productTitle || "Accompagnement particulier",
         clientName: p.customerName || "Client Particulier",
         email: p.customerEmail || "",
@@ -323,6 +456,8 @@ export function AdminPage() {
       })),
       ...fromBookings.map((b) => ({
         id: `bk-${b.id}`,
+        docId: String(b.id),
+        collectionName: "bookings" as const,
         title: `${b.offerTitle || "Accompagnement"} (${b.slotLabel || ""})`,
         clientName: b.customerName || "Client Particulier",
         email: b.customerEmail || "",
@@ -381,7 +516,10 @@ export function AdminPage() {
 
   const filteredUsers = useMemo(() => {
     return usersList.filter((u) => {
-      if (clientRoleFilter !== "all" && (u.role || "particulier") !== clientRoleFilter) {
+      const role = String(u.role || "particulier");
+      if (clientRoleFilter === "admin") {
+        if (role !== "admin" && role !== "superadmin") return false;
+      } else if (clientRoleFilter !== "all" && role !== clientRoleFilter) {
         return false;
       }
       if (!qLow) return true;
@@ -401,10 +539,11 @@ export function AdminPage() {
     setAdminAuthError(null);
     setAdminLoggingIn(true);
     try {
-      if (adminEmailInput.trim().toLowerCase() !== ADMIN_EMAIL) {
-        throw new Error("Accès réservé exclusivement au gestionnaire.");
-      }
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, adminPasswordInput);
+      await signInWithEmailAndPassword(
+        auth,
+        adminEmailInput.trim(),
+        adminPasswordInput
+      );
     } catch (err: any) {
       setAdminAuthError(err?.message || "Identifiants administrateur invalides.");
     } finally {
@@ -504,6 +643,9 @@ export function AdminPage() {
       setProdSectionTitle("");
       setProdTag("");
       setProdUniverse("particuliers");
+      setIbookFileSourceMode("local");
+      setProdDownloadUrl("");
+      setProdDownloadFileName("");
     } else {
       setSelectedProductToEditId(product.id);
       setProdId(product.id);
@@ -525,6 +667,14 @@ export function AdminPage() {
       setProdSectionTitle(product.sectionTitle);
       setProdTag(product.tag);
       setProdUniverse(product.universe);
+      const existingDl = product.downloadUrl || "";
+      setIbookFileSourceMode(
+        existingDl && !existingDl.startsWith("data:") && !existingDl.includes("firebasestorage")
+          ? "url"
+          : "local"
+      );
+      setProdDownloadUrl(existingDl);
+      setProdDownloadFileName(product.downloadFileName || "");
     }
 
     if (shouldScroll) {
@@ -678,10 +828,24 @@ export function AdminPage() {
       return;
     }
 
-    if (!prodImage.trim()) {
+    if (!prodImage.trim() || !isSafeHref(prodImage)) {
       setCatalogStatus({
         type: "error",
-        message: "Veuillez ajouter une image (fichier local ou lien URL) pour le produit.",
+        message:
+          "Veuillez ajouter une image valide (fichier local ou URL commençant par https:// ou /).",
+      });
+      return;
+    }
+
+    if (
+      selectedCategories.includes("ibooks") &&
+      prodDownloadUrl.trim() &&
+      !isSafeHref(prodDownloadUrl)
+    ) {
+      setCatalogStatus({
+        type: "error",
+        message:
+          "Le lien du fichier iBook est invalide (utilisez un fichier importé ou une URL https://).",
       });
       return;
     }
@@ -718,6 +882,12 @@ export function AdminPage() {
         sectionTitle: prodSectionTitle.trim(),
         tag: prodTag.trim(),
         universe: prodUniverse.trim(),
+        downloadUrl: selectedCategories.includes("ibooks")
+          ? prodDownloadUrl.trim()
+          : "",
+        downloadFileName: selectedCategories.includes("ibooks")
+          ? prodDownloadFileName.trim()
+          : "",
       };
 
       const docRef = doc(db, "products", cleanId);
@@ -800,7 +970,235 @@ export function AdminPage() {
     }
   };
 
+  const showAdminBanner = (type: "success" | "error", message: string) => {
+    setAdminActionBanner({ type, message });
+    window.setTimeout(() => setAdminActionBanner(null), 5000);
+  };
+
+  const handleCreateUserAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newUserFullName.trim() || !newUserEmail.trim() || newUserPassword.length < 6) {
+      showAdminBanner(
+        "error",
+        "Veuillez renseigner un nom, un e-mail valide et un mot de passe (6 caractères minimum)."
+      );
+      return;
+    }
+
+    if ((newUserRole === "admin" || newUserRole === "superadmin") && !isSuperAdmin) {
+      showAdminBanner(
+        "error",
+        "Seul un Super Administrateur peut créer un compte admin ou superadmin."
+      );
+      return;
+    }
+
+    setCreatingUser(true);
+    try {
+      const secondaryAuth = getSecondaryAuth();
+      const cred = await createUserWithEmailAndPassword(
+        secondaryAuth,
+        newUserEmail.trim(),
+        newUserPassword
+      );
+      await updateProfile(cred.user, { displayName: newUserFullName.trim() });
+
+      const roles: AccountRole[] =
+        newUserRole === "superadmin"
+          ? ["superadmin", "admin", "entreprise", "particulier"]
+          : newUserRole === "admin"
+          ? ["admin", "entreprise", "particulier"]
+          : [newUserRole];
+
+      await setDoc(doc(db, "users", cred.user.uid), {
+        uid: cred.user.uid,
+        role: newUserRole,
+        roles,
+        fullName: newUserFullName.trim(),
+        email: newUserEmail.trim(),
+        phone: newUserPhone.trim(),
+        companyName: newUserRole === "entreprise" ? newUserCompany.trim() : "",
+        siret: newUserRole === "entreprise" ? newUserSiret.replace(/\s+/g, "") : "",
+        approvalStatus: "approved",
+        createdAt: serverTimestamp(),
+      });
+
+      await signOut(secondaryAuth);
+
+      setNewUserFullName("");
+      setNewUserEmail("");
+      setNewUserPassword("");
+      setNewUserPhone("");
+      setNewUserCompany("");
+      setNewUserSiret("");
+      setNewUserRole("particulier");
+      setShowAddUserForm(false);
+      showAdminBanner("success", "Le nouveau compte utilisateur a bien été créé.");
+    } catch (err: any) {
+      showAdminBanner(
+        "error",
+        err?.message || "Impossible de créer ce compte utilisateur."
+      );
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleUpdateUserRole = async (targetUser: Record<string, any>, nextRole: AccountRole) => {
+    if (!isSuperAdmin) {
+      showAdminBanner("error", "Seul le Super Administrateur peut modifier les rôles.");
+      return;
+    }
+    if (String(targetUser.id) === user?.uid && nextRole !== "superadmin") {
+      showAdminBanner(
+        "error",
+        "Vous ne pouvez pas retirer votre propre rôle Super Administrateur."
+      );
+      return;
+    }
+    try {
+      const roles: AccountRole[] =
+        nextRole === "superadmin"
+          ? ["superadmin", "admin", "entreprise", "particulier"]
+          : nextRole === "admin"
+          ? ["admin", "entreprise", "particulier"]
+          : [nextRole];
+      await updateDoc(doc(db, "users", String(targetUser.id)), {
+        role: nextRole,
+        roles,
+        updatedAt: serverTimestamp(),
+      });
+      showAdminBanner(
+        "success",
+        `Rôle de ${targetUser.fullName || targetUser.email} mis à jour : ${nextRole}.`
+      );
+    } catch (err: any) {
+      showAdminBanner("error", err?.message || "Impossible de modifier ce rôle.");
+    }
+  };
+
+  const handleDeleteUserAccount = async (targetUser: Record<string, any>) => {
+    if (!isSuperAdmin) {
+      showAdminBanner("error", "Seul le Super Administrateur peut supprimer un compte.");
+      return;
+    }
+    if (String(targetUser.id) === user?.uid) {
+      showAdminBanner("error", "Vous ne pouvez pas supprimer votre propre compte.");
+      return;
+    }
+    if (
+      !window.confirm(
+        `Supprimer définitivement le compte de ${targetUser.fullName || targetUser.email} ?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, "users", String(targetUser.id)));
+      showAdminBanner("success", "Compte utilisateur supprimé de la base.");
+    } catch (err: any) {
+      showAdminBanner("error", err?.message || "Impossible de supprimer ce compte.");
+    }
+  };
+
+  const handleCreateManualOrder = async (e: FormEvent) => {
+    e.preventDefault();
+    const selectedProd = catalogProducts.find((p) => p.id === newOrderProductId);
+    if (!selectedProd) {
+      showAdminBanner("error", "Veuillez sélectionner un produit du catalogue.");
+      return;
+    }
+    if (!newOrderCustomerEmail.trim()) {
+      showAdminBanner("error", "Veuillez renseigner l’e-mail du client.");
+      return;
+    }
+
+    setCreatingOrder(true);
+    try {
+      const refCode = `ADM-${new Date().getFullYear()}-${Math.floor(
+        1000 + Math.random() * 9000
+      )}`;
+      const isIbook = selectedProd.categories.includes("ibooks");
+      const qty = Math.max(1, parseInt(newOrderQty, 10) || 1);
+      const amount = Math.max(0, parseFloat(newOrderAmount.replace(",", ".")) || 0);
+
+      await addDoc(collection(db, "purchases"), {
+        reference: refCode,
+        userId: newOrderUserId || "manual",
+        orderType: isIbook ? "ibook" : "particulier_rdv",
+        customerName: newOrderCustomerName.trim() || "Client JoYu Science",
+        customerEmail: newOrderCustomerEmail.trim(),
+        productId: selectedProd.id,
+        productTitle: selectedProd.title,
+        quantity: qty,
+        amount,
+        paymentMethod: "manual_admin",
+        downloadUrl: selectedProd.downloadUrl || "",
+        downloadFileName: selectedProd.downloadFileName || "",
+        createdAt: serverTimestamp(),
+      });
+
+      setShowAddOrderForm(false);
+      setNewOrderUserId("");
+      setNewOrderCustomerName("");
+      setNewOrderCustomerEmail("");
+      setNewOrderProductId("");
+      setNewOrderQty("1");
+      showAdminBanner(
+        "success",
+        `Commande ${refCode} ajoutée — visible immédiatement dans l’espace du client.`
+      );
+    } catch (err: any) {
+      showAdminBanner("error", err?.message || "Impossible d’ajouter la commande.");
+    } finally {
+      setCreatingOrder(false);
+    }
+  };
+
+  const handleDeleteRecord = async (
+    colName: "purchases" | "bookings" | "b2b_quotes",
+    docId: string,
+    label: string
+  ) => {
+    if (!isSuperAdmin) {
+      showAdminBanner(
+        "error",
+        "La suppression définitive est réservée au Super Administrateur."
+      );
+      return;
+    }
+    if (!window.confirm(`Supprimer définitivement « ${label} » ?`)) {
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, colName, docId));
+      if (colName === "bookings") {
+        await syncPublicBusyInterval({
+          id: docId,
+          startDate: toDateKey(new Date()),
+          endDate: toDateKey(new Date()),
+          allDay: false,
+          status: "rejected",
+          source: "admin",
+        }).catch(() => {});
+      }
+      showAdminBanner("success", `Élément « ${label} » supprimé.`);
+    } catch (err: any) {
+      showAdminBanner("error", err?.message || "Suppression impossible.");
+    }
+  };
+
   const handleDeleteCatalogProduct = async (productId: string) => {
+    if (!isSuperAdmin) {
+      setCatalogStatus({
+        type: "error",
+        message: "La suppression d’un produit du catalogue est réservée au Super Administrateur.",
+      });
+      return;
+    }
+    if (!window.confirm(`Supprimer définitivement le produit « ${productId} » ?`)) {
+      return;
+    }
     setCatalogStatus(null);
     try {
       await deleteDoc(doc(db, "products", productId));
@@ -827,9 +1225,12 @@ export function AdminPage() {
       <section className="bg-gradient-to-br from-[#0f4a38] to-[#093124] text-white py-12 border-b border-[#b89961]">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-[0.18em] uppercase text-[#e5cf9e] mb-2">
+            <span className="inline-flex items-center gap-2 text-xs font-bold tracking-[0.18em] uppercase text-[#e5cf9e] mb-2 flex-wrap">
               <ShieldCheck className="w-4 h-4" />
-              Administration JoYu Science • {ADMIN_EMAIL}
+              <span>
+                {isSuperAdmin ? "Super Administrateur (Tous les droits)" : "Administrateur"} •{" "}
+                {user?.email || profile?.email || ADMIN_EMAIL}
+              </span>
             </span>
             <h1 className="font-heading text-2xl sm:text-3xl font-semibold text-white">
               Suivi des commandes, devis, RDV, clients &amp; catalogue
@@ -860,6 +1261,23 @@ export function AdminPage() {
       </section>
 
       <section className="max-w-[1200px] mx-auto px-5 md:px-8 py-10 pb-24">
+        {adminActionBanner && (
+          <div
+            className={`mb-6 p-4 rounded-2xl border text-xs sm:text-sm font-semibold flex items-center gap-2.5 ${
+              adminActionBanner.type === "success"
+                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                : "bg-red-50 border-red-300 text-red-800"
+            }`}
+          >
+            {adminActionBanner.type === "success" ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+            ) : (
+              <AlertCircle className="w-5 h-5 text-red-700 shrink-0" />
+            )}
+            <span>{adminActionBanner.message}</span>
+          </div>
+        )}
+
         {/* Onglets principaux */}
         <div className="flex flex-wrap gap-2.5 mb-6">
           <button
@@ -1019,6 +1437,7 @@ export function AdminPage() {
                     { key: "all", label: "Tous les profils" },
                     { key: "particulier", label: "Particuliers" },
                     { key: "entreprise", label: "Entreprises" },
+                    { key: "admin", label: "Admins & Superadmins" },
                   ] as const
                 ).map((f) => (
                   <button
@@ -1043,6 +1462,7 @@ export function AdminPage() {
         {tab === "agenda" && (
           <AdminCalendarManager
             bookings={bookings}
+            isSuperAdmin={isSuperAdmin}
             onBookingDecision={handleBookingDecision}
           />
         )}
@@ -1050,6 +1470,158 @@ export function AdminPage() {
         {/* ONGLET 1 : COMMANDES SÉPARÉES */}
         {tab === "orders" && (
           <div className="space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[#52605b]">
+                {isSuperAdmin
+                  ? "Droits Super Administrateur : ajout et suppression de commandes activés."
+                  : "Droits Administrateur : ajout de commande activé (suppression réservée au Super Administrateur)."}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAddOrderForm((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f4a38] hover:bg-[#093124] text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {showAddOrderForm ? "Fermer le formulaire" : "Ajouter une commande"}
+              </button>
+            </div>
+
+            {showAddOrderForm && (
+              <form
+                onSubmit={handleCreateManualOrder}
+                className="bg-white border-2 border-[#b89961] rounded-2xl p-6 shadow-xs space-y-4"
+              >
+                <h3 className="font-heading text-lg font-bold text-[#0f4a38]">
+                  Ajouter une commande manuelle (visible dans l’espace client)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Sélectionner un client existant
+                    </label>
+                    <select
+                      value={newOrderUserId}
+                      onChange={(e) => {
+                        const uid = e.target.value;
+                        setNewOrderUserId(uid);
+                        const found = usersList.find((u) => String(u.id) === uid);
+                        if (found) {
+                          setNewOrderCustomerName(String(found.fullName || ""));
+                          setNewOrderCustomerEmail(String(found.email || ""));
+                        }
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white"
+                    >
+                      <option value="">-- Saisie libre ou choisir un compte --</option>
+                      {usersList.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.fullName || u.email} ({u.email})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Nom du client *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex. Camille Moreau"
+                      value={newOrderCustomerName}
+                      onChange={(e) => setNewOrderCustomerName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      E-mail du client *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="client@exemple.fr"
+                      value={newOrderCustomerEmail}
+                      onChange={(e) => setNewOrderCustomerEmail(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Produit / iBook du catalogue *
+                    </label>
+                    <select
+                      required
+                      value={newOrderProductId}
+                      onChange={(e) => {
+                        const pid = e.target.value;
+                        setNewOrderProductId(pid);
+                        const found = catalogProducts.find((p) => p.id === pid);
+                        if (found) {
+                          setNewOrderAmount(String(found.price || 0));
+                        }
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white"
+                    >
+                      <option value="">-- Choisir un produit --</option>
+                      {catalogProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({p.priceDisplay})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Montant TTC (€) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      required
+                      value={newOrderAmount}
+                      onChange={(e) => setNewOrderAmount(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">Quantité</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={newOrderQty}
+                      onChange={(e) => setNewOrderQty(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddOrderForm(false)}
+                    className="px-4 py-2 rounded-full border border-[#dfd9ca] text-xs font-bold cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingOrder}
+                    className="px-5 py-2 rounded-full bg-[#0f4a38] hover:bg-[#093124] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {creatingOrder ? "Enregistrement..." : "Valider la commande →"}
+                  </button>
+                </div>
+              </form>
+            )}
+
             {(orderCategoryFilter === "all" || orderCategoryFilter === "particuliers") && (
               <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
                 <div className="p-4 bg-[#f7f4ec] border-b border-[#dfd9ca] font-heading font-bold text-[#0f4a38] flex items-center gap-2">
@@ -1067,6 +1639,7 @@ export function AdminPage() {
                         <th className="p-4">E-mail &amp; Téléphone</th>
                         <th className="p-4">Montant TTC</th>
                         <th className="p-4">Statut</th>
+                        {isSuperAdmin && <th className="p-4">Action</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
@@ -1085,6 +1658,20 @@ export function AdminPage() {
                               {o.status}
                             </span>
                           </td>
+                          {isSuperAdmin && (
+                            <td className="p-4">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeleteRecord(o.collectionName, o.docId, o.title)
+                                }
+                                title="Supprimer cette commande"
+                                className="p-2 rounded-full text-[#52605b] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -1110,6 +1697,7 @@ export function AdminPage() {
                         <th className="p-4">Prestation &amp; Dates envisagées</th>
                         <th className="p-4">Participants &amp; Besoins</th>
                         <th className="p-4">Statut</th>
+                        {isSuperAdmin && <th className="p-4">Action</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
@@ -1172,6 +1760,24 @@ export function AdminPage() {
                                 : "En attente"}
                             </span>
                           </td>
+                          {isSuperAdmin && (
+                            <td className="p-4">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeleteRecord(
+                                    "b2b_quotes",
+                                    String(q.id),
+                                    `Devis ${q.quoteNumber || q.companyName}`
+                                  )
+                                }
+                                title="Supprimer ce devis"
+                                className="p-2 rounded-full text-[#52605b] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -1196,6 +1802,7 @@ export function AdminPage() {
                         <th className="p-4">Acheteur</th>
                         <th className="p-4">E-mail de livraison</th>
                         <th className="p-4">Montant TTC</th>
+                        {isSuperAdmin && <th className="p-4">Action</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
@@ -1207,6 +1814,24 @@ export function AdminPage() {
                           <td className="p-4 font-bold text-[#0f4a38]">
                             {Number(p.amount || 0).toFixed(2).replace(".", ",")} € TTC
                           </td>
+                          {isSuperAdmin && (
+                            <td className="p-4">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeleteRecord(
+                                    "purchases",
+                                    String(p.id),
+                                    String(p.productTitle || "Commande iBook")
+                                  )
+                                }
+                                title="Supprimer cette commande"
+                                className="p-2 rounded-full text-[#52605b] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -1462,60 +2087,261 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* ONGLET 4 : CLIENTS & E-MAILS */}
+        {/* ONGLET 4 : CLIENTS, ADMINS & COMPTES */}
         {tab === "clients" && (
-          <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-[#f7f4ec] border-b border-[#dfd9ca] text-[#0f4a38] font-bold">
-                <tr>
-                  <th className="p-4">Type</th>
-                  <th className="p-4">Nom / Entreprise</th>
-                  <th className="p-4">E-mail &amp; Téléphone</th>
-                  <th className="p-4">SIRET</th>
-                  <th className="p-4">Statut</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#dfd9ca]">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id}>
-                    <td className="p-4">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          u.role === "entreprise"
-                            ? "bg-[#f3edf7] text-[#452e57]"
-                            : "bg-[#f7f4ec] text-[#0f4a38]"
-                        }`}
-                      >
-                        {u.role === "entreprise" ? "Entreprise" : "Particulier"}
-                      </span>
-                    </td>
-                    <td className="p-4">
-                      <strong>{u.fullName}</strong>
-                      {u.companyName && (
-                        <span className="block text-xs text-[#452e57] font-semibold">
-                          {u.companyName}
-                        </span>
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[#52605b]">
+                {isSuperAdmin
+                  ? "Super Administrateur : vous pouvez créer des comptes (y compris admin / superadmin), modifier les rôles et supprimer des comptes."
+                  : "Administrateur : vous pouvez créer des comptes Particulier / Entreprise. La gestion des rôles admin/superadmin et les suppressions sont réservées au Super Administrateur."}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAddUserForm((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f4a38] hover:bg-[#093124] text-white text-xs font-bold cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                {showAddUserForm ? "Fermer le formulaire" : "Ajouter un compte"}
+              </button>
+            </div>
+
+            {showAddUserForm && (
+              <form
+                onSubmit={handleCreateUserAccount}
+                className="bg-white border-2 border-[#b89961] rounded-2xl p-6 shadow-xs space-y-4"
+              >
+                <h3 className="font-heading text-lg font-bold text-[#0f4a38]">
+                  Créer un nouveau compte utilisateur
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Rôle &amp; droits *
+                    </label>
+                    <select
+                      value={newUserRole}
+                      onChange={(e) => setNewUserRole(e.target.value as AccountRole)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white"
+                    >
+                      <option value="particulier">Particulier (Client)</option>
+                      <option value="entreprise">Entreprise (B2B)</option>
+                      {isSuperAdmin && (
+                        <>
+                          <option value="admin">Admin (Accès administration)</option>
+                          <option value="superadmin">Superadmin (Tous les droits)</option>
+                        </>
                       )}
-                    </td>
-                    <td className="p-4">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-[#9e7d43]" />
-                        {u.email}
-                      </span>
-                      <span className="block text-xs text-[#52605b]">{u.phone}</span>
-                    </td>
-                    <td className="p-4 text-xs">{u.siret || "—"}</td>
-                    <td className="p-4 text-xs font-bold">
-                      {u.approvalStatus === "pending"
-                        ? "En attente"
-                        : u.approvalStatus === "rejected"
-                        ? "Refusé"
-                        : "Actif"}
-                    </td>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Nom &amp; Prénom *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex. Camille Moreau"
+                      value={newUserFullName}
+                      onChange={(e) => setNewUserFullName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Adresse e-mail *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="utilisateur@domaine.fr"
+                      value={newUserEmail}
+                      onChange={(e) => setNewUserEmail(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Mot de passe initial (6 car. min) *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      placeholder="••••••••"
+                      value={newUserPassword}
+                      onChange={(e) => setNewUserPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Téléphone
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="+262 692 00 00 00"
+                      value={newUserPhone}
+                      onChange={(e) => setNewUserPhone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                    />
+                  </div>
+
+                  {newUserRole === "entreprise" && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          Nom de l’entreprise
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Société SAS"
+                          value={newUserCompany}
+                          onChange={(e) => setNewUserCompany(e.target.value)}
+                          className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          SIRET (14 chiffres)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={17}
+                          placeholder="123 456 789 00012"
+                          value={newUserSiret}
+                          onChange={(e) => setNewUserSiret(e.target.value)}
+                          className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddUserForm(false)}
+                    className="px-4 py-2 rounded-full border border-[#dfd9ca] text-xs font-bold cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingUser}
+                    className="px-5 py-2 rounded-full bg-[#0f4a38] hover:bg-[#093124] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {creatingUser ? "Création..." : "Créer le compte →"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-[#f7f4ec] border-b border-[#dfd9ca] text-[#0f4a38] font-bold">
+                  <tr>
+                    <th className="p-4">Rôle &amp; Droits</th>
+                    <th className="p-4">Nom / Entreprise</th>
+                    <th className="p-4">E-mail &amp; Téléphone</th>
+                    <th className="p-4">SIRET</th>
+                    <th className="p-4">Statut</th>
+                    {isSuperAdmin && <th className="p-4">Actions</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#dfd9ca]">
+                  {filteredUsers.map((u) => {
+                    const roleVal = (u.role || "particulier") as AccountRole;
+                    const isSelf = String(u.id) === user?.uid;
+                    return (
+                      <tr key={u.id}>
+                        <td className="p-4">
+                          {isSuperAdmin ? (
+                            <select
+                              value={roleVal}
+                              disabled={isSelf}
+                              onChange={(e) =>
+                                handleUpdateUserRole(u, e.target.value as AccountRole)
+                              }
+                              className="px-2.5 py-1.5 rounded-lg border border-[#dfd9ca] bg-white text-xs font-bold disabled:opacity-60"
+                            >
+                              <option value="particulier">Particulier</option>
+                              <option value="entreprise">Entreprise</option>
+                              <option value="admin">Admin</option>
+                              <option value="superadmin">Superadmin</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                roleVal === "superadmin"
+                                  ? "bg-[#9e7d43] text-white"
+                                  : roleVal === "admin"
+                                  ? "bg-[#0f4a38] text-white"
+                                  : roleVal === "entreprise"
+                                  ? "bg-[#f3edf7] text-[#452e57]"
+                                  : "bg-[#f7f4ec] text-[#0f4a38]"
+                              }`}
+                            >
+                              {roleVal === "superadmin"
+                                ? "Superadmin"
+                                : roleVal === "admin"
+                                ? "Admin"
+                                : roleVal === "entreprise"
+                                ? "Entreprise"
+                                : "Particulier"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-4">
+                          <strong>{u.fullName}</strong>
+                          {u.companyName && (
+                            <span className="block text-xs text-[#452e57] font-semibold">
+                              {u.companyName}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-4">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Mail className="w-3.5 h-3.5 text-[#9e7d43]" />
+                            {u.email}
+                          </span>
+                          <span className="block text-xs text-[#52605b]">{u.phone}</span>
+                        </td>
+                        <td className="p-4 text-xs">{u.siret || "—"}</td>
+                        <td className="p-4 text-xs font-bold">
+                          {u.approvalStatus === "pending"
+                            ? "En attente"
+                            : u.approvalStatus === "rejected"
+                            ? "Refusé"
+                            : "Actif"}
+                        </td>
+                        {isSuperAdmin && (
+                          <td className="p-4">
+                            <button
+                              type="button"
+                              disabled={isSelf}
+                              onClick={() => handleDeleteUserAccount(u)}
+                              title={
+                                isSelf
+                                  ? "Impossible de supprimer votre propre compte"
+                                  : "Supprimer ce compte"
+                              }
+                              className="p-2 rounded-full text-[#52605b] hover:text-red-700 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -1609,27 +2435,59 @@ export function AdminPage() {
                       ref={prodTitleInputRef}
                       type="text"
                       required
-                      placeholder="Ex. Accompagnement nutritionnel"
+                      placeholder="Ex. iBook 70 Clés Healthy Joy Food®"
                       value={prodTitle}
-                      onChange={(e) => setProdTitle(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setProdTitle(val);
+                        if (selectedProductToEditId === "__new__") {
+                          setProdId(slugifyProductId(val));
+                        }
+                      }}
                       className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold mb-1">
-                      Identifiant court sans espace *{" "}
+                      Identifiant court *{" "}
                       <span className="font-normal text-[#52605b]">(id)</span>
                     </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={selectedProductToEditId !== "__new__"}
-                      placeholder="Ex. accompagnement-nutritionnel"
-                      value={prodId}
-                      onChange={(e) => setProdId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm disabled:bg-[#f7f4ec] disabled:text-[#52605b]"
-                    />
+                    <div className="space-y-1.5">
+                      {selectedProductToEditId === "__new__" && (
+                        <select
+                          value={
+                            SHORT_ID_PRESETS.some((p) => p.value === prodId)
+                              ? prodId
+                              : "__auto__"
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === "__auto__") {
+                              setProdId(slugifyProductId(prodTitle));
+                            } else {
+                              setProdId(val);
+                            }
+                          }}
+                          className="w-full px-3 py-2 border border-[#dfd9ca] rounded-xl text-xs bg-[#fbf9f4]"
+                        >
+                          {SHORT_ID_PRESETS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <input
+                        type="text"
+                        required
+                        disabled={selectedProductToEditId !== "__new__"}
+                        placeholder="Ex. ibook-joy-food"
+                        value={prodId}
+                        onChange={(e) => setProdId(slugifyProductId(e.target.value))}
+                        className="w-full px-3.5 py-2 border border-[#dfd9ca] rounded-xl text-sm font-mono disabled:bg-[#f7f4ec] disabled:text-[#52605b]"
+                      />
+                    </div>
                   </div>
 
                   <div>
@@ -1639,10 +2497,23 @@ export function AdminPage() {
                     </label>
                     <input
                       type="number"
+                      min={0}
+                      step="0.01"
                       required
-                      placeholder="98"
+                      placeholder="29.96"
                       value={prodPrice}
-                      onChange={(e) => setProdPrice(e.target.value)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setProdPrice(raw);
+                        const num = parseFloat(raw.replace(",", "."));
+                        if (!Number.isNaN(num)) {
+                          setProdPriceDisplay(
+                            num === 0
+                              ? "Sur devis"
+                              : `${num.toFixed(num % 1 === 0 ? 0 : 2).replace(".", ",")} €`
+                          );
+                        }
+                      }}
                       className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
                     />
                   </div>
@@ -1655,7 +2526,7 @@ export function AdminPage() {
                     <input
                       type="text"
                       required
-                      placeholder="98 €"
+                      placeholder="29,96 € ou Sur devis"
                       value={prodPriceDisplay}
                       onChange={(e) => setProdPriceDisplay(e.target.value)}
                       className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
@@ -1667,12 +2538,32 @@ export function AdminPage() {
                       Précision tarif / durée{" "}
                       <span className="font-normal text-[#52605b]">(priceNote)</span>
                     </label>
+                    <select
+                      value={
+                        PRICE_NOTE_PRESETS.includes(prodPriceNote)
+                          ? prodPriceNote
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          setProdPriceNote(e.target.value);
+                        }
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white mb-1.5"
+                    >
+                      {PRICE_NOTE_PRESETS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                      <option value="__custom__">Autre (personnalisé ci-dessous)</option>
+                    </select>
                     <input
                       type="text"
                       placeholder="TTC • 1 h*"
                       value={prodPriceNote}
                       onChange={(e) => setProdPriceNote(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                      className="w-full px-3 py-1.5 border border-[#dfd9ca] rounded-lg text-xs bg-[#fbf9f4]"
                     />
                   </div>
 
@@ -1681,12 +2572,32 @@ export function AdminPage() {
                       Durée indicative{" "}
                       <span className="font-normal text-[#52605b]">(duration)</span>
                     </label>
+                    <select
+                      value={
+                        DURATION_PRESETS.includes(prodDuration)
+                          ? prodDuration
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          setProdDuration(e.target.value);
+                        }
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white mb-1.5"
+                    >
+                      {DURATION_PRESETS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                      <option value="__custom__">Autre (personnalisé ci-dessous)</option>
+                    </select>
                     <input
                       type="text"
                       placeholder="1 h*"
                       value={prodDuration}
                       onChange={(e) => setProdDuration(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                      className="w-full px-3 py-1.5 border border-[#dfd9ca] rounded-lg text-xs bg-[#fbf9f4]"
                     />
                   </div>
 
@@ -1695,12 +2606,30 @@ export function AdminPage() {
                       Étiquette courte{" "}
                       <span className="font-normal text-[#52605b]">(tag)</span>
                     </label>
+                    <select
+                      value={
+                        TAG_PRESETS.includes(prodTag) ? prodTag : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          setProdTag(e.target.value);
+                        }
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white mb-1.5"
+                    >
+                      {TAG_PRESETS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                      <option value="__custom__">Autre (personnalisé ci-dessous)</option>
+                    </select>
                     <input
                       type="text"
                       placeholder="Individuel • 1 h*"
                       value={prodTag}
                       onChange={(e) => setProdTag(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
+                      className="w-full px-3 py-1.5 border border-[#dfd9ca] rounded-lg text-xs bg-[#fbf9f4]"
                     />
                   </div>
 
@@ -1720,32 +2649,36 @@ export function AdminPage() {
                     </select>
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-bold mb-1">
-                      Numéro de section{" "}
-                      <span className="font-normal text-[#52605b]">(sectionNumber)</span>
+                      Section de la boutique (remplit automatiquement le numéro &amp; le titre)
                     </label>
-                    <input
-                      type="text"
-                      placeholder="06"
-                      value={prodSectionNumber}
-                      onChange={(e) => setProdSectionNumber(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold mb-1">
-                      Titre de section{" "}
-                      <span className="font-normal text-[#52605b]">(sectionTitle)</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Joy Food®"
-                      value={prodSectionTitle}
-                      onChange={(e) => setProdSectionTitle(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm"
-                    />
+                    <select
+                      value={
+                        SECTION_PRESETS.some((s) => s.number === prodSectionNumber)
+                          ? prodSectionNumber
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        const match = SECTION_PRESETS.find(
+                          (s) => s.number === e.target.value
+                        );
+                        if (match) {
+                          setProdSectionNumber(match.number);
+                          setProdSectionTitle(match.title);
+                        }
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white"
+                    >
+                      {SECTION_PRESETS.map((sec) => (
+                        <option key={sec.number} value={sec.number}>
+                          Section {sec.number} — {sec.title}
+                        </option>
+                      ))}
+                      <option value="__custom__">
+                        Section personnalisée ({prodSectionNumber} — {prodSectionTitle})
+                      </option>
+                    </select>
                   </div>
                 </div>
 
@@ -1903,6 +2836,241 @@ export function AdminPage() {
                   )}
                 </div>
 
+                {/* FICHIER TÉLÉCHARGEABLE POUR LES PRODUITS IBOOK */}
+                {selectedCategories.includes("ibooks") && (
+                  <div className="space-y-3 bg-[#f7f4ec] border-2 border-[#b89961] rounded-2xl p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-[#0f4a38]">
+                        <Upload className="w-4 h-4 text-[#9e7d43]" />
+                        <span>
+                          Fichier téléchargeable après achat (MP4, PDF, ePub, ZIP)
+                        </span>
+                      </label>
+                      <div className="inline-flex rounded-full bg-white border border-[#dfd9ca] p-0.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setIbookFileSourceMode("local")}
+                          className={`px-3 py-1 rounded-full cursor-pointer ${
+                            ibookFileSourceMode === "local"
+                              ? "bg-[#0f4a38] text-white"
+                              : "text-[#52605b]"
+                          }`}
+                        >
+                          Importer un fichier
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIbookFileSourceMode("url")}
+                          className={`px-3 py-1 rounded-full cursor-pointer ${
+                            ibookFileSourceMode === "url"
+                              ? "bg-[#0f4a38] text-white"
+                              : "text-[#52605b]"
+                          }`}
+                        >
+                          Lien direct (URL)
+                        </button>
+                      </div>
+                    </div>
+
+                    {ibookFileSourceMode === "local" ? (
+                      <div className="space-y-2">
+                        <input
+                          ref={ibookFileInputRef}
+                          type="file"
+                          accept=".mp4,.pdf,.epub,.zip,.doc,.docx,video/mp4,application/pdf,application/epub+zip"
+                          disabled={uploadingIbookFile}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setCatalogStatus(null);
+                            setUploadingIbookFile(true);
+                            setUploadIbookProgress(0);
+                            try {
+                              const safeId =
+                                (prodId || prodTitle || "ibook")
+                                  .trim()
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, "-") || "ibook";
+                              const cleanFileName = file.name.replace(/[^\w.-]+/g, "_");
+                              const isMp4 =
+                                file.type === "video/mp4" ||
+                                file.name.toLowerCase().endsWith(".mp4");
+                              const contentType =
+                                file.type || (isMp4 ? "video/mp4" : "application/pdf");
+
+                              try {
+                                const fileRef = storageRef(
+                                  storage,
+                                  `ibooks/${safeId}/${Date.now()}-${cleanFileName}`
+                                );
+                                const url = await new Promise<string>((resolve, reject) => {
+                                  const task = uploadBytesResumable(fileRef, file, {
+                                    contentType,
+                                  });
+                                  task.on(
+                                    "state_changed",
+                                    (snapshot) => {
+                                      const pct = snapshot.totalBytes
+                                        ? Math.round(
+                                            (snapshot.bytesTransferred /
+                                              snapshot.totalBytes) *
+                                              100
+                                          )
+                                        : 0;
+                                      setUploadIbookProgress(pct);
+                                    },
+                                    (err) => reject(err),
+                                    async () => {
+                                      try {
+                                        const dlUrl = await getDownloadURL(
+                                          task.snapshot.ref
+                                        );
+                                        resolve(dlUrl);
+                                      } catch (dlErr) {
+                                        reject(dlErr);
+                                      }
+                                    }
+                                  );
+                                });
+                                setProdDownloadUrl(url);
+                                setProdDownloadFileName(file.name);
+                              } catch {
+                                // Repli base64 si Firebase Storage est indisponible (limite Firestore ~700 Ko)
+                                if (file.size > 700 * 1024) {
+                                  throw new Error(
+                                    "L’envoi vers Firebase Storage a échoué et ce fichier dépasse 700 Ko pour le stockage direct dans Firestore. Activez les règles Firebase Storage ou collez un lien direct (URL) vers votre vidéo MP4 / PDF."
+                                  );
+                                }
+                                const dataUrl = await readLocalFileAsDataUrl(file);
+                                setProdDownloadUrl(dataUrl);
+                                setProdDownloadFileName(file.name);
+                              }
+                            } catch (err: unknown) {
+                              setCatalogStatus({
+                                type: "error",
+                                message:
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Impossible d’importer le fichier iBook / MP4.",
+                              });
+                            } finally {
+                              setUploadingIbookFile(false);
+                              setUploadIbookProgress(0);
+                            }
+                          }}
+                          className="w-full text-xs file:mr-3 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[#0f4a38] file:text-white hover:file:bg-[#093124] cursor-pointer"
+                        />
+                        {uploadingIbookFile && (
+                          <div className="space-y-1">
+                            <p className="text-xs font-semibold text-[#9e7d43]">
+                              Téléversement du fichier en cours... ({uploadIbookProgress}%)
+                            </p>
+                            <div className="w-full h-2 rounded-full bg-[#e4ded0] overflow-hidden">
+                              <div
+                                className="h-full bg-[#0f4a38] transition-all"
+                                style={{ width: `${uploadIbookProgress}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <input
+                          type="url"
+                          placeholder="https://.../ma-video.mp4 ou mon-ibook.pdf"
+                          value={prodDownloadUrl}
+                          onChange={(e) => {
+                            setProdDownloadUrl(e.target.value);
+                            if (!prodDownloadFileName) {
+                              const guessed = e.target.value.split("/").pop()?.split("?")[0] || "";
+                              if (guessed) setProdDownloadFileName(guessed);
+                            }
+                          }}
+                          className="w-full px-3.5 py-2.5 border border-[#dfd9ca] rounded-xl text-sm bg-white"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Nom du fichier affiché au client (ex: formation-video.mp4 ou guide.pdf)"
+                          value={prodDownloadFileName}
+                          onChange={(e) => setProdDownloadFileName(e.target.value)}
+                          className="w-full px-3.5 py-2 border border-[#dfd9ca] rounded-xl text-xs bg-white"
+                        />
+                      </div>
+                    )}
+
+                    {prodDownloadUrl && (
+                      <div className="space-y-3 bg-white border border-[#dfd9ca] rounded-xl px-3.5 py-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="font-bold text-[#0f4a38] block truncate">
+                              Fichier actuel : {prodDownloadFileName || "Document iBook / MP4"}
+                            </span>
+                            <span className="text-[11px] text-[#52605b] block truncate">
+                              Sera immédiatement téléchargeable dans l’espace client après paiement.
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                            <a
+                              href={prodDownloadUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download={prodDownloadFileName || undefined}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f7f4ec] hover:bg-[#efe9da] text-[#0f4a38] font-bold border border-[#b89961]"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Tester
+                            </a>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setProdDownloadUrl("");
+                                setProdDownloadFileName("");
+                                if (ibookFileInputRef.current) {
+                                  ibookFileInputRef.current.value = "";
+                                }
+                                if (selectedProductToEditId !== "__new__") {
+                                  try {
+                                    await updateDoc(
+                                      doc(db, "products", selectedProductToEditId),
+                                      {
+                                        downloadUrl: "",
+                                        downloadFileName: "",
+                                        updatedAt: serverTimestamp(),
+                                      }
+                                    );
+                                    setCatalogStatus({
+                                      type: "success",
+                                      message:
+                                        "Le fichier précédent a bien été retiré de ce produit.",
+                                    });
+                                  } catch {
+                                    // Sera retiré lors du clic sur Enregistrer
+                                  }
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Retirer le fichier
+                            </button>
+                          </div>
+                        </div>
+
+                        {(prodDownloadFileName.toLowerCase().endsWith(".mp4") ||
+                          prodDownloadUrl.toLowerCase().includes(".mp4") ||
+                          prodDownloadUrl.startsWith("data:video/mp4")) && (
+                          <video
+                            src={prodDownloadUrl}
+                            controls
+                            className="w-full max-h-48 rounded-lg border border-[#dfd9ca] bg-black"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-bold mb-1">
                     Description courte *{" "}
@@ -2017,6 +3185,19 @@ export function AdminPage() {
                           Catégories : [{p.categories.join(", ")}] • Section : {p.sectionNumber} (
                           {p.sectionTitle})
                         </span>
+                        {p.categories.includes("ibooks") && (
+                          <span
+                            className={`inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              p.downloadUrl
+                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                : "bg-amber-50 text-amber-900 border border-amber-200"
+                            }`}
+                          >
+                            {p.downloadUrl
+                              ? `Fichier iBook joint : ${p.downloadFileName || "Prêt au téléchargement"}`
+                              : "Aucun fichier iBook joint"}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">

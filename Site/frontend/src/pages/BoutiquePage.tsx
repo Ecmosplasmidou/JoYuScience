@@ -500,10 +500,10 @@ export function BoutiquePage() {
             </div>
           ) : (
             <>
-              {/* 3. GUIDES NUMÉRIQUES EN ACCÈS LIBRE */}
+              {/* 3. GUIDES NUMÉRIQUES EN ACCÈS LIBRE — GRILLE HOMOGÈNE ET ESPACÉE */}
               {standaloneSections.length > 0 && (
                 <div className="bg-[#faf8f3] border border-[#dcd5c5] rounded-[28px] p-6 sm:p-9 mb-16">
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-6 mb-7 border-b border-[#e4ded0]">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-6 mb-8 border-b border-[#e4ded0]">
                     <div>
                       <span className="block text-xs font-semibold uppercase tracking-[0.16em] text-[#96763f] mb-1.5">
                         Achat immédiat • Sans compte client
@@ -518,46 +518,100 @@ export function BoutiquePage() {
                     </span>
                   </div>
 
-                  {standaloneSections.map((section) => {
-                    const spotlights = section.items.filter(
-                      (i) => i.layout === "spotlight"
-                    );
-                    const rows = section.items.filter(
-                      (i) => i.layout !== "spotlight"
-                    );
-
+                  {(() => {
+                    const allIbooks = standaloneSections.flatMap((s) => s.items);
                     return (
-                      <div key={section.number} className="space-y-6">
-                        {spotlights.map((item) => (
-                          <SpotlightCard
-                            key={item.id}
-                            item={item}
-                            isHighlighted={selectedProductId === item.id}
-                            justAdded={justAddedId === item.id}
-                            onAdd={() => handleAddProductToCart(item)}
-                          />
-                        ))}
-                        {rows.length > 0 && (
-                          <div
-                            className={`grid grid-cols-1 ${
-                              rows.length === 1 ? "" : "lg:grid-cols-2"
-                            } gap-6`}
-                          >
-                            {rows.map((item) => (
-                              <EditorialCard
-                                key={item.id}
-                                item={item}
-                                compact={rows.length > 1}
-                                isHighlighted={selectedProductId === item.id}
-                                justAdded={justAddedId === item.id}
-                                onAdd={() => handleAddProductToCart(item)}
-                              />
-                            ))}
-                          </div>
-                        )}
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 items-stretch">
+                        {allIbooks.map((item) => {
+                          const isHighlighted = selectedProductId === item.id;
+                          const justAdded = justAddedId === item.id;
+                          return (
+                            <article
+                              key={item.id}
+                              id={`product-${item.id}`}
+                              className={`h-full flex flex-col bg-white rounded-[22px] overflow-hidden border transition-all shadow-xs ${
+                                isHighlighted
+                                  ? "border-2 border-[#96763f] ring-4 ring-[#96763f]/15"
+                                  : "border-[#e4ded0] hover:border-[#bfa36f] hover:shadow-md"
+                              }`}
+                            >
+                              <Link
+                                to={getProductDetailUrl(item)}
+                                className="relative block h-52 w-full bg-[#f5f1e8] overflow-hidden shrink-0 group"
+                              >
+                                <img
+                                  src={item.image}
+                                  alt={item.title}
+                                  className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                                />
+                                <span className="absolute top-3 left-3 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#124837]/90 text-[#ead9b5] backdrop-blur-xs">
+                                  iBook • PDF
+                                </span>
+                              </Link>
+
+                              <div className="p-6 flex-1 flex flex-col justify-between gap-5">
+                                <div className="space-y-2.5">
+                                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#96763f]">
+                                    {item.tag || "Guide numérique"}
+                                  </span>
+                                  <Link
+                                    to={getProductDetailUrl(item)}
+                                    className="block group"
+                                  >
+                                    <h3 className="font-heading text-xl font-medium text-[#124837] group-hover:text-[#96763f] transition-colors leading-snug line-clamp-2">
+                                      {renderTitleWithGold(
+                                        item.title,
+                                        item.highlightGold
+                                      )}
+                                    </h3>
+                                  </Link>
+                                  <p className="text-sm text-[#33403b] leading-relaxed line-clamp-3">
+                                    {item.description}
+                                  </p>
+                                </div>
+
+                                <div className="pt-4 border-t border-[#efeae0] space-y-3.5 mt-auto">
+                                  <div className="flex items-baseline justify-between gap-2">
+                                    <span className="font-heading text-2xl font-semibold text-[#124837]">
+                                      {item.price}
+                                    </span>
+                                    <Link
+                                      to={getProductDetailUrl(item)}
+                                      className="text-xs font-semibold text-[#96763f] hover:underline"
+                                    >
+                                      Voir la fiche &rarr;
+                                    </Link>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddProductToCart(item)}
+                                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                                        justAdded
+                                          ? "bg-[#f5f1e8] text-[#124837] border-[#124837]"
+                                          : "bg-white hover:bg-[#faf8f3] text-[#124837] border-[#dcd5c5]"
+                                      }`}
+                                    >
+                                      {justAdded ? "Ajouté ✓" : "+ Panier"}
+                                    </button>
+                                    <Link
+                                      to={`/paiement?offer=${encodeURIComponent(
+                                        item.title
+                                      )}`}
+                                      className="inline-flex items-center justify-center px-3 py-2.5 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white text-xs font-semibold transition-colors"
+                                    >
+                                      Acheter &rarr;
+                                    </Link>
+                                  </div>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
                     );
-                  })}
+                  })()}
                 </div>
               )}
 

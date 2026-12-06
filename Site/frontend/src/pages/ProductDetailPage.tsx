@@ -268,7 +268,14 @@ export function ProductDetailPage() {
   const { settings } = useCalendarAvailability();
   const [justAdded, setJustAdded] = useState(false);
 
-  const decodedId = productId ? decodeURIComponent(productId) : "";
+  let decodedId = "";
+  if (productId) {
+    try {
+      decodedId = decodeURIComponent(productId);
+    } catch {
+      decodedId = productId;
+    }
+  }
   const item = allItems.find((i) => i.id === decodedId);
 
   if (loading && !item) {

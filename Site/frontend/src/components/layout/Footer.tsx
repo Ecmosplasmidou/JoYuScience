@@ -112,7 +112,7 @@ export function Footer() {
               Séances à La Réunion, à l’Île Maurice et à distance en visioconférence.
             </p>
             <p className="text-sm text-[#ead9b5] mb-5">
-              Règlement sécurisé par Carte Bancaire ou PayPal.
+              Règlement sécurisé par Carte Bancaire (Stripe).
             </p>
             <div className="flex flex-wrap gap-2.5">
               <Link

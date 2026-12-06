@@ -31,4 +31,12 @@ function createFirestoreDb(): Firestore {
 export const auth = getAuth(app);
 export const db = createFirestoreDb();
 export const storage = getStorage(app);
+
+/** Instance Auth secondaire permettant à un admin de créer un compte sans se déconnecter */
+export function getSecondaryAuth() {
+  const existing = getApps().find((a) => a.name === "admin-secondary");
+  const secondaryApp = existing ?? initializeApp(firebaseConfig, "admin-secondary");
+  return getAuth(secondaryApp);
+}
+
 export default app;
