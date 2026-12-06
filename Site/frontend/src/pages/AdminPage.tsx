@@ -1203,6 +1203,27 @@ export function AdminPage() {
         createdAt: serverTimestamp(),
       });
 
+      await sendPersonalizedEmails({
+        kind: isIbook
+          ? "digital_product"
+          : detectNotificationKind({
+              isEntreprise: selectedProd.universe === "entreprises",
+              categories: selectedProd.categories,
+              title: selectedProd.title,
+            }),
+        recipient: {
+          email: newOrderCustomerEmail.trim(),
+          fullName: newOrderCustomerName.trim() || undefined,
+        },
+        offerTitle: selectedProd.title,
+        bookingRef: refCode,
+        quantity: qty,
+        amountLabel: `${amount.toFixed(2).replace(".", ",")} € TTC`,
+        accessUrl: selectedProd.downloadUrl || `${window.location.origin}/mon-espace`,
+      }).catch((err) =>
+        console.error("Erreur envoi e-mail commande manuelle:", err)
+      );
+
       setShowAddOrderForm(false);
       setNewOrderUserId("");
       setNewOrderCustomerName("");

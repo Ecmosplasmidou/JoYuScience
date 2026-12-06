@@ -508,8 +508,8 @@ function PaiementPageContent() {
           open: true,
           status: "success",
           reference: refCode,
-          title: "Devis confirmé et envoyé",
-          message: `Votre dossier (${refCode}) a bien été enregistré. Vous recevrez un e-mail de confirmation récapitulant l’ensemble des éléments à l’adresse ${draft.ordererEmail}.`,
+          title: "Demande de devis confirmée",
+          message: `Votre dossier (${refCode}) a bien été enregistré. Un e-mail de confirmation vient de vous être envoyé à l’adresse ${draft.ordererEmail} : votre devis détaillé vous sera transmis sous 48 h.`,
         });
       } else {
         // Paiement intégré via Stripe (sans quitter la page)
@@ -709,6 +709,7 @@ function PaiementPageContent() {
               bookingRef: refCode,
               slotLabel: draft.slotLabel,
               dateKey: draft.dateKey,
+              quantity: draftQty,
               amountLabel: `${baseAmount.toFixed(2).replace(".", ",")} € TTC`,
               accessUrl: `${window.location.origin}/mon-espace`,
             }).catch((err) =>
@@ -781,6 +782,7 @@ function PaiementPageContent() {
                 offerTitle: item.title,
                 bookingRef: refCode,
                 slotLabel: item.slot,
+                quantity: item.quantity,
                 amountLabel: `${itemTotal.toFixed(2).replace(".", ",")} € TTC`,
                 accessUrl: resolvedDownloadUrl || `${window.location.origin}/mon-espace`,
               }).catch((err) =>
@@ -1247,11 +1249,11 @@ function PaiementPageContent() {
                   </h2>
 
                   <div className="bg-[#f8f6fb] border border-[#e2d9ea] rounded-2xl p-5 text-[15px] text-[#33403b] leading-relaxed">
-                    Le devis détaillé ainsi que le suivi seront envoyés à l’adresse :{" "}
+                    Un e-mail de confirmation sera envoyé immédiatement à{" "}
                     <strong className="text-[#463256]">
                       {draft?.ordererEmail}
                     </strong>
-                    .
+                    , puis votre devis détaillé vous sera transmis <strong>sous 48 h</strong>.
                   </div>
 
                   <button
@@ -1272,8 +1274,8 @@ function PaiementPageContent() {
                         Devis {quoteRef} envoyé
                       </strong>
                       <p className="text-[#33403b]">
-                        Un e-mail récapitulatif a bien été adressé à{" "}
-                        <strong className="underline">{recipientEmail}</strong>.
+                        Un e-mail de confirmation a bien été adressé à{" "}
+                        <strong className="underline">{recipientEmail}</strong>. Votre devis détaillé vous sera envoyé <strong>sous 48 h</strong>.
                       </p>
                     </div>
                   )}

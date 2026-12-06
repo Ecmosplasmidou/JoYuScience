@@ -414,6 +414,8 @@ export function DemandeDevisPage() {
           quoteNumber: refCode,
           slotLabel: formattedDatesLabel || "À définir",
           dateKey: startDateKey || undefined,
+          participantsCount: parsedParticipants,
+          durationFormat,
           customMessage: objectivesMessage.trim(),
         });
         emailDispatched = true;
@@ -426,8 +428,8 @@ export function DemandeDevisPage() {
         open: true,
         status: "success",
         quoteRef: refCode,
-        title: "Demande de devis bien prise en compte",
-        message: `Votre demande (Réf. ${refCode}) pour ${companyName.trim()} a bien été enregistrée. Vous recevrez votre devis sous peu à l’adresse ${email.trim()}.`,
+        title: "Demande de devis confirmée",
+        message: `Votre demande (Réf. ${refCode}) pour ${companyName.trim()} a bien été enregistrée. Un e-mail de confirmation vient de vous être envoyé à l’adresse ${email.trim()} : votre devis personnalisé vous sera transmis sous 48 h.`,
         firestoreSaved,
         emailDispatched,
       });
@@ -546,8 +548,12 @@ export function DemandeDevisPage() {
                 Merci {contactName} ({companyName})
               </h2>
               <p className="text-[15px] text-[#33403b] mt-2 leading-relaxed">
-                Nous étudions votre besoin et vos dates envisagées afin de vous adresser une proposition personnalisée à l’adresse{" "}
-                <strong className="text-[#463256]">{email}</strong>. Vous recevrez votre devis sous peu.
+                Un e-mail de confirmation vient de vous être envoyé à l’adresse{" "}
+                <strong className="text-[#463256]">{email}</strong>. Nous étudions votre besoin et vos dates envisagées :{" "}
+                <strong className="text-[#463256]">
+                  votre devis personnalisé vous sera envoyé sous 48 h
+                </strong>
+                .
               </p>
             </div>
 
@@ -628,7 +634,7 @@ export function DemandeDevisPage() {
           </h1>
           <div className="w-12 h-px bg-[#bfa36f] my-5" />
           <p className="text-[15px] sm:text-lg text-[#33403b] max-w-[760px] leading-relaxed">
-            Indiquez simplement votre besoin, le nombre estimé de participants et les dates envisagées pour recevoir une proposition adaptée à votre organisation.
+            Indiquez simplement votre besoin, le nombre estimé de participants et les dates envisagées : vous recevrez immédiatement un e-mail de confirmation, puis votre devis personnalisé sous 48 h.
           </p>
         </div>
       </section>

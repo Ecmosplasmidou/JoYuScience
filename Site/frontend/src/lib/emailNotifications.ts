@@ -32,6 +32,9 @@ export interface SendPersonalizedEmailsInput {
   bookingRef?: string;
   slotLabel?: string;
   dateKey?: string;
+  quantity?: number;
+  participantsCount?: number;
+  durationFormat?: string;
   amountLabel?: string;
   accessUrl?: string;
   customMessage?: string;
@@ -63,6 +66,8 @@ export function detectNotificationKind(params: {
     cats.includes("ibooks") ||
     cats.includes("formations-ligne") ||
     hay.includes("ibook") ||
+    hay.includes("e-book") ||
+    hay.includes("ebook") ||
     hay.includes("en ligne")
   ) {
     return "digital_product";
@@ -70,10 +75,35 @@ export function detectNotificationKind(params: {
   return "individual_session";
 }
 
+function getFirstName(contact: EmailContact): string {
+  if (contact.firstName?.trim()) return contact.firstName.trim();
+  if (contact.fullName?.trim()) return contact.fullName.trim().split(/\s+/)[0];
+  return "";
+}
+
 function getDisplayName(contact: EmailContact): string {
+  if (contact.firstName?.trim() && contact.lastName?.trim()) {
+    return `${contact.firstName.trim()} ${contact.lastName.trim()}`;
+  }
   if (contact.firstName?.trim()) return contact.firstName.trim();
   if (contact.fullName?.trim()) return contact.fullName.trim();
-  return "Bonjour";
+  return "Madame, Monsieur";
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getSafeEmailLink(url?: string): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
 }
 
 function wrapInBrandTemplate(params: {
@@ -95,29 +125,29 @@ function wrapInBrandTemplate(params: {
         </div>
         <div style="padding:24px 26px;font-size:15px;line-height:1.65;color:#33403b;">
           ${params.bodyHtml}
+          <p style="margin-top:22px;">Bien chaleureusement,<br/><strong>L’équipe JoYu Science</strong></p>
         </div>
         <div style="background:#faf8f3;border-top:1px solid #efeae0;padding:14px 26px;font-size:12px;color:#6b7872;">
-          JoYu Science • Notification automatique
+          JoYu Science • E-mail de confirmation personnalisé — vous pouvez répondre directement à ce message.
         </div>
       </div>
     </div>
   `;
 }
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function getSafeEmailLink(url?: string): string | null {
-  if (!url || typeof url !== "string") return null;
-  const trimmed = url.trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return null;
+function buildSummaryBox(rows: Array<[string, string | undefined]>): string {
+  const validRows = rows.filter(([, val]) => Boolean(val && val.trim()));
+  if (validRows.length === 0) return "";
+  return `
+    <div style="background:#faf8f3;border:1px solid #e4ded0;border-radius:12px;padding:14px 18px;margin:16px 0;font-size:14px;">
+      ${validRows
+        .map(
+          ([label, value]) =>
+            `<div style="margin:4px 0;"><strong style="color:#18221e;">${label} :</strong> ${value}</div>`
+        )
+        .join("")}
+    </div>
+  `;
 }
 
 function buildClientHtml(
@@ -130,11 +160,22 @@ function buildClientHtml(
   const offerTitle = escapeHtml(input.offerTitle || "");
   const companyName = escapeHtml(input.companyName || "");
   const slotLabel = escapeHtml(input.slotLabel || "");
+  const durationFormat = escapeHtml(input.durationFormat || "");
   const amountLabel = escapeHtml(input.amountLabel || "");
-  const customMessage = escapeHtml(input.customMessage || "").replace(/\n/g, "<br/>");
+  const quantityLabel =
+    input.quantity && input.quantity > 1 ? String(input.quantity) : "";
+  const participantsLabel = input.participantsCount
+    ? `${input.participantsCount} participant(s)`
+    : "";
+  const customMessage = escapeHtml(input.customMessage || "").replace(
+    /\n/g,
+    "<br/>"
+  );
   const safeAccessUrl =
     getSafeEmailLink(input.accessUrl) ||
-    (typeof window !== "undefined" ? `${window.location.origin}/mon-espace` : null);
+    (typeof window !== "undefined"
+      ? `${window.location.origin}/mon-espace`
+      : null);
   const isMauritius = `${input.offerTitle} ${input.customMessage || ""}`
     .toLowerCase()
     .includes("maurice");
@@ -144,16 +185,27 @@ function buildClientHtml(
     case "quote_prep":
       return wrapInBrandTemplate({
         accentColor: "#463256",
-        kicker: "JoYu Science • Devis Entreprise",
-        title: "Préparation de votre devis",
+        kicker: "JoYu Science • Confirmation de demande de devis",
+        title: `Demande de devis enregistrée${quoteRef ? ` (${quoteRef})` : ""}`,
         bodyHtml: `
           <p>Bonjour <strong>${name}</strong>${companyName ? ` (${companyName})` : ""},</p>
-          <p>Nous avons bien pris en compte votre demande pour <strong>${offerTitle}</strong>${quoteRef ? ` (Réf. <strong>${quoteRef}</strong>)` : ""}.</p>
-          <p style="font-weight:bold;color:#463256;background:#f8f6fb;padding:12px 16px;border-radius:10px;">
-            Vous recevrez votre devis sous peu.
-          </p>
-          ${slotLabel ? `<p><strong>Dates / format envisagés :</strong> ${slotLabel}</p>` : ""}
-          ${customMessage ? `<p><strong>Contexte &amp; objectifs :</strong><br/>${customMessage}</p>` : ""}
+          <p>Nous vous confirmons la bonne réception de votre demande de devis pour <strong>${offerTitle}</strong>.</p>
+          <div style="font-weight:bold;color:#463256;background:#f8f6fb;border-left:4px solid #463256;padding:14px 16px;border-radius:10px;margin:16px 0;">
+            Votre devis personnalisé vous sera envoyé par e-mail sous 48 h.
+          </div>
+          ${buildSummaryBox([
+            ["Référence devis", quoteRef],
+            ["Entreprise", companyName],
+            ["Prestation", offerTitle],
+            ["Format", durationFormat],
+            ["Participants", participantsLabel],
+            ["Dates envisagées", slotLabel],
+          ])}
+          ${
+            customMessage
+              ? `<p><strong>Vos objectifs &amp; contexte :</strong><br/>${customMessage}</p>`
+              : ""
+          }
         `,
       });
 
@@ -161,13 +213,20 @@ function buildClientHtml(
       return wrapInBrandTemplate({
         accentColor: "#463256",
         kicker: "JoYu Science • Dossier Entreprise",
-        title: `Dossier Entreprise — ${offerTitle}`,
+        title: `Confirmation de dossier Entreprise — ${offerTitle}`,
         bodyHtml: `
           <p>Bonjour <strong>${name}</strong>${companyName ? ` (${companyName})` : ""},</p>
-          <p>La confirmation, le devis et la facture vous sont adressés en tant que responsable organisateur. Il vous appartient de transmettre les informations aux participants.</p>
-          ${quoteRef ? `<p><strong>Référence devis :</strong> ${quoteRef}</p>` : ""}
-          ${slotLabel ? `<p><strong>Dates / créneau :</strong> ${slotLabel}</p>` : ""}
-          ${amountLabel ? `<p><strong>Montant :</strong> ${amountLabel}</p>` : ""}
+          <p>Votre dossier Entreprise pour <strong>${offerTitle}</strong> est bien enregistré. En tant que responsable organisateur, vous recevez l’ensemble des éléments pour votre équipe.</p>
+          <div style="font-weight:bold;color:#463256;background:#f8f6fb;border-left:4px solid #463256;padding:14px 16px;border-radius:10px;margin:16px 0;">
+            Votre devis détaillé vous sera envoyé sous 48 h.
+          </div>
+          ${buildSummaryBox([
+            ["Référence devis", quoteRef],
+            ["Entreprise", companyName],
+            ["Prestation", offerTitle],
+            ["Dates / créneau", slotLabel],
+            ["Estimation HT", amountLabel],
+          ])}
         `,
       });
 
@@ -175,15 +234,18 @@ function buildClientHtml(
     case "retreat_confirm":
       return wrapInBrandTemplate({
         accentColor: "#124837",
-        kicker: "JoYu Science • Retraite & Séminaire",
+        kicker: "JoYu Science • Confirmation d’inscription Retraite",
         title: `Inscription confirmée — ${offerTitle}`,
         bodyHtml: `
           <p>Bonjour <strong>${name}</strong>,</p>
-          <p>Votre inscription et votre paiement pour la retraite <strong>${offerTitle}</strong> sont confirmés.</p>
-          ${bookingRef ? `<p><strong>Référence :</strong> ${bookingRef}</p>` : ""}
-          ${slotLabel ? `<p><strong>Dates :</strong> ${slotLabel}</p>` : ""}
-          ${amountLabel ? `<p><strong>Montant réglé :</strong> ${amountLabel}</p>` : ""}
-          <p style="background:#faf8f3;border-left:3px solid #96763f;padding:12px 16px;">
+          <p>Merci pour votre confiance ! Votre paiement et votre inscription à la retraite <strong>${offerTitle}</strong> sont confirmés.</p>
+          ${buildSummaryBox([
+            ["Référence", bookingRef],
+            ["Retraite", offerTitle],
+            ["Dates", slotLabel],
+            ["Montant réglé", amountLabel],
+          ])}
+          <p style="background:#faf8f3;border-left:3px solid #96763f;padding:12px 16px;border-radius:8px;">
             <strong>Informations de déplacement${isMauritius ? " (Île Maurice)" : ""} :</strong><br/>
             ${
               customMessage ||
@@ -192,7 +254,12 @@ function buildClientHtml(
                 : "Les informations de voyage et d’accueil vous seront transmises suffisamment en avance.")
             }
           </p>
-          <p>Vous recevrez un e-mail de préparation 7 jours avant puis un rappel 48 h avant.</p>
+          <p>Vous recevrez un e-mail de préparation 7 jours avant votre départ, puis un rappel 48 h avant.</p>
+          ${
+            safeAccessUrl
+              ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold;">Consulter mon espace client</a></p>`
+              : ""
+          }
         `,
       });
 
@@ -200,14 +267,23 @@ function buildClientHtml(
     case "workshop_confirm":
       return wrapInBrandTemplate({
         accentColor: "#124837",
-        kicker: "JoYu Science • Atelier & Conférence",
+        kicker: "JoYu Science • Confirmation Atelier & Conférence",
         title: `Inscription confirmée — ${offerTitle}`,
         bodyHtml: `
           <p>Bonjour <strong>${name}</strong>,</p>
-          <p>Votre inscription à <strong>${offerTitle}</strong> est confirmée. Un rappel vous sera envoyé 24 h avant votre rendez-vous.</p>
-          ${bookingRef ? `<p><strong>Référence :</strong> ${bookingRef}</p>` : ""}
-          ${slotLabel ? `<p><strong>Créneau :</strong> ${slotLabel}</p>` : ""}
-          ${amountLabel ? `<p><strong>Montant réglé :</strong> ${amountLabel}</p>` : ""}
+          <p>Votre achat et votre inscription à <strong>${offerTitle}</strong> sont confirmés. Un rappel vous sera automatiquement envoyé 24 h avant la séance.</p>
+          ${buildSummaryBox([
+            ["Référence", bookingRef],
+            ["Atelier / Conférence", offerTitle],
+            ["Créneau", slotLabel],
+            ["Quantité", quantityLabel],
+            ["Montant réglé", amountLabel],
+          ])}
+          ${
+            safeAccessUrl
+              ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold;">Retrouver mon inscription</a></p>`
+              : ""
+          }
         `,
       });
 
@@ -215,14 +291,22 @@ function buildClientHtml(
     case "digital_confirm":
       return wrapInBrandTemplate({
         accentColor: "#124837",
-        kicker: "JoYu Science • Confirmation d’achat",
-        title: `Confirmation & accès immédiat — ${offerTitle}`,
+        kicker: "JoYu Science • Confirmation d’achat iBook / Guide",
+        title: `Merci pour votre commande — ${offerTitle}`,
         bodyHtml: `
           <p>Bonjour <strong>${name}</strong>,</p>
-          <p>Votre commande pour <strong>${offerTitle}</strong> est confirmée avec accès immédiat au contenu.</p>
-          ${bookingRef ? `<p><strong>Référence :</strong> ${bookingRef}</p>` : ""}
-          ${amountLabel ? `<p><strong>Montant réglé :</strong> ${amountLabel}</p>` : ""}
-          ${safeAccessUrl ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold;">Accéder / Télécharger mon guide</a></p>` : ""}
+          <p>Votre achat de <strong>${offerTitle}</strong> est confirmé ! Votre fichier est disponible immédiatement depuis votre espace personnel.</p>
+          ${buildSummaryBox([
+            ["Référence commande", bookingRef],
+            ["Produit acheté", offerTitle],
+            ["Quantité", quantityLabel],
+            ["Montant réglé", amountLabel],
+          ])}
+          ${
+            safeAccessUrl
+              ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:bold;">Télécharger mon e-book / Accéder à mon espace</a></p>`
+              : ""
+          }
         `,
       });
 
@@ -231,15 +315,23 @@ function buildClientHtml(
     default:
       return wrapInBrandTemplate({
         accentColor: "#124837",
-        kicker: "JoYu Science • Confirmation de Séance",
-        title: `Confirmation de paiement & séance — ${offerTitle}`,
+        kicker: "JoYu Science • Confirmation de paiement & séance",
+        title: `Séance confirmée — ${offerTitle}`,
         bodyHtml: `
           <p>Bonjour <strong>${name}</strong>,</p>
-          <p>Votre paiement et votre séance pour <strong>${offerTitle}</strong> sont confirmés. Vous recevrez également un rappel 24 h avant votre rendez-vous.</p>
-          ${bookingRef ? `<p><strong>Référence :</strong> ${bookingRef}</p>` : ""}
-          ${slotLabel ? `<p><strong>Créneau :</strong> ${slotLabel}</p>` : ""}
-          ${amountLabel ? `<p><strong>Montant réglé :</strong> ${amountLabel}</p>` : ""}
-          ${safeAccessUrl ? `<p><a href="${safeAccessUrl}" style="color:#124837;font-weight:bold;">Retrouver ma commande dans mon espace</a></p>` : ""}
+          <p>Merci pour votre commande ! Votre paiement et votre rendez-vous pour <strong>${offerTitle}</strong> sont confirmés. Vous recevrez également un rappel 24 h avant votre séance.</p>
+          ${buildSummaryBox([
+            ["Référence", bookingRef],
+            ["Prestation", offerTitle],
+            ["Créneau réservé", slotLabel],
+            ["Quantité", quantityLabel],
+            ["Montant réglé", amountLabel],
+          ])}
+          ${
+            safeAccessUrl
+              ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold;">Retrouver ma commande dans mon espace</a></p>`
+              : ""
+          }
         `,
       });
   }
@@ -248,18 +340,32 @@ function buildClientHtml(
 function buildAdminAlertHtml(input: SendPersonalizedEmailsInput): string {
   return wrapInBrandTemplate({
     accentColor: "#18221e",
-    kicker: "Avertissement Propriétaire • JoYu Science",
-    title: "Nouvelle activité / paiement reçu sur le site",
+    kicker: "Notification Propriétaire • JoYu Science",
+    title: "Nouvelle commande ou demande de devis reçue",
     bodyHtml: `
-      <p><strong>Type :</strong> ${input.kind}</p>
-      <p><strong>Prestation :</strong> ${input.offerTitle}</p>
-      ${input.quoteNumber ? `<p><strong>Référence devis :</strong> ${input.quoteNumber}</p>` : ""}
-      ${input.bookingRef ? `<p><strong>Référence réservation :</strong> ${input.bookingRef}</p>` : ""}
-      ${input.companyName ? `<p><strong>Entreprise :</strong> ${input.companyName}</p>` : ""}
-      <p><strong>Client / Contact :</strong> ${input.recipient.fullName || input.recipient.firstName || "—"} (${input.recipient.email})</p>
-      ${input.slotLabel ? `<p><strong>Dates / Créneau :</strong> ${input.slotLabel}</p>` : ""}
-      ${input.amountLabel ? `<p><strong>Montant :</strong> ${input.amountLabel}</p>` : ""}
-      ${input.customMessage ? `<p><strong>Détails :</strong><br/>${input.customMessage}</p>` : ""}
+      ${buildSummaryBox([
+        ["Type", escapeHtml(input.kind)],
+        ["Prestation / Produit", escapeHtml(input.offerTitle)],
+        ["Référence devis", input.quoteNumber ? escapeHtml(input.quoteNumber) : undefined],
+        ["Référence commande", input.bookingRef ? escapeHtml(input.bookingRef) : undefined],
+        ["Entreprise", input.companyName ? escapeHtml(input.companyName) : undefined],
+        [
+          "Client",
+          `${escapeHtml(getDisplayName(input.recipient))} (${escapeHtml(input.recipient.email)})`,
+        ],
+        ["Dates / Créneau", input.slotLabel ? escapeHtml(input.slotLabel) : undefined],
+        [
+          "Participants",
+          input.participantsCount ? `${input.participantsCount} participant(s)` : undefined,
+        ],
+        ["Quantité", input.quantity && input.quantity > 1 ? String(input.quantity) : undefined],
+        ["Montant", input.amountLabel ? escapeHtml(input.amountLabel) : undefined],
+      ])}
+      ${
+        input.customMessage
+          ? `<p><strong>Détails / Message :</strong><br/>${escapeHtml(input.customMessage).replace(/\n/g, "<br/>")}</p>`
+          : ""
+      }
     `,
   });
 }
@@ -285,11 +391,13 @@ export async function sendPersonalizedEmails(
   for (const target of uniqueMap.values()) {
     await postToBackend({
       to: target.email.trim(),
+      firstName: getFirstName(target),
       type: input.kind,
       offerTitle: input.offerTitle,
       slotLabel: input.slotLabel,
       companyName: input.companyName,
       quoteRef: input.quoteNumber,
+      bookingRef: input.bookingRef,
       html: buildClientHtml(input, target),
     });
   }
@@ -303,6 +411,7 @@ export async function sendPersonalizedEmails(
       slotLabel: input.slotLabel,
       companyName: input.companyName,
       quoteRef: input.quoteNumber,
+      bookingRef: input.bookingRef,
       html: buildAdminAlertHtml(input),
     });
   } catch (err) {

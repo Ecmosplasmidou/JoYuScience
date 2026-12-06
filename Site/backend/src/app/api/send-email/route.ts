@@ -12,6 +12,26 @@ function getFromEmail(): string {
   );
 }
 
+function getDefaultReplyTo(): string {
+  return (process.env.RESEND_REPLY_TO || "joyuscience@gmail.com").trim();
+}
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h1|h2|h3|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export async function OPTIONS(req: Request) {
   return new NextResponse(null, {
     status: 204,
@@ -66,10 +86,12 @@ export async function POST(req: Request) {
     const subject = buildSubject({
       type: body.type,
       subject: body.subject,
+      firstName: typeof body.firstName === "string" ? body.firstName : undefined,
       offerTitle: body.offerTitle,
       slotLabel: body.slotLabel,
       companyName: body.companyName,
       quoteRef: body.quoteRef || body.quoteNumber,
+      bookingRef: body.bookingRef,
       isAdminAlert: Boolean(body.isAdminAlert),
     });
 
@@ -78,20 +100,24 @@ export async function POST(req: Request) {
         ? body.html
         : `<p>${String(body.text || body.offerTitle || "Notification JoYu Science")}</p>`;
 
+    const text =
+      typeof body.text === "string" && body.text.trim()
+        ? body.text.trim()
+        : htmlToPlainText(html);
+
+    const replyTo =
+      typeof body.replyTo === "string" && EMAIL_REGEX.test(body.replyTo.trim())
+        ? body.replyTo.trim()
+        : getDefaultReplyTo();
+
     const sendPayload: Record<string, unknown> = {
       from: getFromEmail(),
       to,
       subject,
       html,
+      text,
+      replyTo,
     };
-
-    if (typeof body.text === "string" && body.text.trim()) {
-      sendPayload.text = body.text.trim();
-    }
-
-    if (typeof body.replyTo === "string" && EMAIL_REGEX.test(body.replyTo.trim())) {
-      sendPayload.replyTo = body.replyTo.trim();
-    }
 
     if (body.template) {
       sendPayload.template = body.template;
