@@ -39,15 +39,13 @@ import {
 } from "../lib/emailNotifications";
 import { FULL_EMAIL_REGEX } from "../lib/validation";
 
-const DEFAULT_STRIPE_TEST_PUBLISHABLE_KEY =
-  "pk_test_51UfgPZFGP5j8laVcesMopdvudIUBbNXMTEW511PX9HgAPoTzWIqasQFICA9QnCLMwyOfe3oShkV3TDXP3Ohrft7900VNehd3XV";
-
 const STRIPE_PUBLISHABLE_KEY = (
-  import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ||
-  DEFAULT_STRIPE_TEST_PUBLISHABLE_KEY
+  import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || ""
 ).trim();
 
-const stripePromise = loadStripe(STRIPE_PUBLISHABLE_KEY);
+const stripePromise = STRIPE_PUBLISHABLE_KEY
+  ? loadStripe(STRIPE_PUBLISHABLE_KEY)
+  : null;
 
 const STRIPE_ELEMENT_OPTIONS = {
   style: {
