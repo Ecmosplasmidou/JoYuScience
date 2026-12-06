@@ -39,12 +39,15 @@ import {
 } from "../lib/emailNotifications";
 import { FULL_EMAIL_REGEX } from "../lib/validation";
 
+const DEFAULT_STRIPE_TEST_PUBLISHABLE_KEY =
+  "pk_test_51UfgPZFGP5j8laVcesMopdvudIUBbNXMTEW511PX9HgAPoTzWIqasQFICA9QnCLMwyOfe3oShkV3TDXP3Ohrft7900VNehd3XV";
+
 const STRIPE_PUBLISHABLE_KEY = (
-  import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || ""
+  import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ||
+  DEFAULT_STRIPE_TEST_PUBLISHABLE_KEY
 ).trim();
-const stripePromise = STRIPE_PUBLISHABLE_KEY
-  ? loadStripe(STRIPE_PUBLISHABLE_KEY)
-  : null;
+
+const stripePromise = loadStripe(STRIPE_PUBLISHABLE_KEY);
 
 const STRIPE_ELEMENT_OPTIONS = {
   style: {
@@ -181,7 +184,15 @@ function PaiementPageContent() {
   const [cardNumberComplete, setCardNumberComplete] = useState(false);
   const [cardExpiryComplete, setCardExpiryComplete] = useState(false);
   const [cardCvcComplete, setCardCvcComplete] = useState(false);
-  const [cardFieldError, setCardFieldError] = useState<string | null>(null);
+  const [cardNumberError, setCardNumberError] = useState<string | null>(null);
+  const [cardExpiryError, setCardExpiryError] = useState<string | null>(null);
+  const [cardCvcError, setCardCvcError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    directEmail?: string;
+    cardNumber?: string;
+    cardExpiry?: string;
+    cardCvc?: string;
+  }>({});
 
   const [upsellSelected, setUpsellSelected] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -340,39 +351,71 @@ function PaiementPageContent() {
     setFormError(null);
     if (isBlockedByAuth || summaryItems.length === 0) return;
 
-    // Validation des champs avant envoi
+    // Validation Poka-Yoke champ par champ avant envoi
     if (!isEntreprise) {
+      const nextErrors: {
+        directEmail?: string;
+        cardNumber?: string;
+        cardExpiry?: string;
+        cardCvc?: string;
+      } = {};
+
       if (isDirectIbook) {
-        if (!directEmail.trim() || !FULL_EMAIL_REGEX.test(directEmail.trim())) {
-          failValidation(
-            "Veuillez saisir une adresse e-mail valide pour recevoir votre confirmation et votre accès."
-          );
-          return;
+        if (!directEmail.trim()) {
+          nextErrors.directEmail =
+            "Veuillez renseigner votre adresse e-mail pour recevoir votre confirmation et votre guide.";
+        } else if (!FULL_EMAIL_REGEX.test(directEmail.trim())) {
+          nextErrors.directEmail =
+            "Veuillez saisir une adresse e-mail valide (ex. nom@domaine.fr).";
         }
       }
 
       if (payMethod === "paypal") {
+        setFieldErrors(nextErrors);
         failValidation(
           "Le paiement PayPal sera activé dès réception de vos identifiants PayPal. Sélectionnez « Carte Bancaire » pour régler immédiatement via Stripe."
         );
         return;
       }
 
-      if (!stripePromise || !stripe || !elements) {
+      if (!stripe || !elements) {
+        setFieldErrors(nextErrors);
         failValidation(
-          "Le module de paiement sécurisé Stripe est en cours de chargement ou non configuré. Veuillez patienter quelques instants."
+          "Le module de paiement sécurisé Stripe est en cours de chargement (vérifiez qu’aucun bloqueur de publicité ne bloque js.stripe.com) puis réessayez."
         );
         return;
       }
 
-      if (cardFieldError) {
-        failValidation(cardFieldError);
-        return;
+      if (cardNumberError) {
+        nextErrors.cardNumber = cardNumberError;
+      } else if (!cardNumberComplete) {
+        nextErrors.cardNumber =
+          "Veuillez renseigner votre numéro de carte bancaire complet.";
       }
 
-      if (!cardNumberComplete || !cardExpiryComplete || !cardCvcComplete) {
+      if (cardExpiryError) {
+        nextErrors.cardExpiry = cardExpiryError;
+      } else if (!cardExpiryComplete) {
+        nextErrors.cardExpiry =
+          "Veuillez renseigner la date d’expiration de votre carte (MM / AA).";
+      }
+
+      if (cardCvcError) {
+        nextErrors.cardCvc = cardCvcError;
+      } else if (!cardCvcComplete) {
+        nextErrors.cardCvc =
+          "Veuillez renseigner le code de sécurité (CVC) au dos de votre carte.";
+      }
+
+      setFieldErrors(nextErrors);
+      const missingList = Object.values(nextErrors).filter(Boolean);
+      if (missingList.length > 0) {
         failValidation(
-          "Veuillez renseigner complètement votre numéro de carte, sa date d’expiration et son code CVC."
+          `Veuillez remplir ou corriger ${
+            missingList.length === 1
+              ? "le champ obligatoire signalé ci-dessous"
+              : `les ${missingList.length} champs obligatoires signalés ci-dessous`
+          } avant de valider le paiement.`
         );
         return;
       }
@@ -1293,16 +1336,30 @@ function PaiementPageContent() {
                       </label>
                       <input
                         type="email"
+                        inputMode="email"
+                        autoComplete="email"
                         required
-                        pattern="^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
                         placeholder="votre.email@exemple.fr"
                         value={directEmail}
                         onChange={(e) => {
                           setFormError(null);
-                          setDirectEmail(e.target.value);
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            directEmail: undefined,
+                          }));
+                          setDirectEmail(e.target.value.trim());
                         }}
-                        className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
+                        className={`w-full px-4 py-3.5 border rounded-xl text-[15px] bg-white ${
+                          fieldErrors.directEmail
+                            ? "border-red-500 ring-2 ring-red-100"
+                            : "border-[#dcd5c5]"
+                        }`}
                       />
+                      {fieldErrors.directEmail && (
+                        <p className="mt-1.5 text-xs font-semibold text-red-700">
+                          {fieldErrors.directEmail}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -1343,7 +1400,13 @@ function PaiementPageContent() {
                         <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
                           Numéro de carte *
                         </label>
-                        <div className="w-full px-4 py-3.5 border border-[#dcd5c5] focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all">
+                        <div
+                          className={`w-full px-4 py-3.5 border focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all ${
+                            fieldErrors.cardNumber || cardNumberError
+                              ? "border-red-500 ring-2 ring-red-100"
+                              : "border-[#dcd5c5]"
+                          }`}
+                        >
                           <CardNumberElement
                             options={{
                               ...STRIPE_ELEMENT_OPTIONS,
@@ -1353,18 +1416,33 @@ function PaiementPageContent() {
                             onChange={(e) => {
                               setFormError(null);
                               setCardNumberComplete(e.complete);
-                              setCardFieldError(e.error ? e.error.message : null);
+                              setCardNumberError(e.error ? e.error.message : null);
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                cardNumber: e.error ? e.error.message : undefined,
+                              }));
                             }}
                           />
                         </div>
+                        {(fieldErrors.cardNumber || cardNumberError) && (
+                          <p className="mt-1.5 text-xs font-semibold text-red-700">
+                            {fieldErrors.cardNumber || cardNumberError}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
                             Date d’expiration (MM / AA) *
                           </label>
-                          <div className="w-full px-3.5 py-3.5 border border-[#dcd5c5] focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all flex items-center gap-2.5">
+                          <div
+                            className={`w-full px-3.5 py-3.5 border focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all flex items-center gap-2.5 ${
+                              fieldErrors.cardExpiry || cardExpiryError
+                                ? "border-red-500 ring-2 ring-red-100"
+                                : "border-[#dcd5c5]"
+                            }`}
+                          >
                             <Calendar className="w-4 h-4 text-[#96763f] shrink-0" />
                             <div className="flex-1 min-w-0">
                               <CardExpiryElement
@@ -1375,20 +1453,40 @@ function PaiementPageContent() {
                                 onChange={(e) => {
                                   setFormError(null);
                                   setCardExpiryComplete(e.complete);
-                                  setCardFieldError(e.error ? e.error.message : null);
+                                  setCardExpiryError(
+                                    e.error ? e.error.message : null
+                                  );
+                                  setFieldErrors((prev) => ({
+                                    ...prev,
+                                    cardExpiry: e.error
+                                      ? e.error.message
+                                      : undefined,
+                                  }));
                                 }}
                               />
                             </div>
                           </div>
-                          <span className="block text-[11px] text-[#5b6963] mt-1">
-                            Le « / » s’insère automatiquement (ex. 1228 → 12 / 28).
-                          </span>
+                          {fieldErrors.cardExpiry || cardExpiryError ? (
+                            <p className="mt-1.5 text-xs font-semibold text-red-700">
+                              {fieldErrors.cardExpiry || cardExpiryError}
+                            </p>
+                          ) : (
+                            <span className="block text-[11px] text-[#5b6963] mt-1">
+                              Le « / » s’insère automatiquement (ex. 1228 → 12 / 28).
+                            </span>
+                          )}
                         </div>
                         <div>
                           <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
                             CVC *
                           </label>
-                          <div className="w-full px-4 py-3.5 border border-[#dcd5c5] focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all">
+                          <div
+                            className={`w-full px-4 py-3.5 border focus-within:border-[#124837] focus-within:ring-2 focus-within:ring-[#124837]/15 rounded-xl bg-white transition-all ${
+                              fieldErrors.cardCvc || cardCvcError
+                                ? "border-red-500 ring-2 ring-red-100"
+                                : "border-[#dcd5c5]"
+                            }`}
+                          >
                             <CardCvcElement
                               options={{
                                 ...STRIPE_ELEMENT_OPTIONS,
@@ -1397,18 +1495,21 @@ function PaiementPageContent() {
                               onChange={(e) => {
                                 setFormError(null);
                                 setCardCvcComplete(e.complete);
-                                setCardFieldError(e.error ? e.error.message : null);
+                                setCardCvcError(e.error ? e.error.message : null);
+                                setFieldErrors((prev) => ({
+                                  ...prev,
+                                  cardCvc: e.error ? e.error.message : undefined,
+                                }));
                               }}
                             />
                           </div>
+                          {(fieldErrors.cardCvc || cardCvcError) && (
+                            <p className="mt-1.5 text-xs font-semibold text-red-700">
+                              {fieldErrors.cardCvc || cardCvcError}
+                            </p>
+                          )}
                         </div>
                       </div>
-
-                      {cardFieldError && (
-                        <p className="text-xs font-semibold text-red-700">
-                          {cardFieldError}
-                        </p>
-                      )}
 
                       <p className="text-xs text-[#5b6963] flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5 text-[#96763f] shrink-0" />
