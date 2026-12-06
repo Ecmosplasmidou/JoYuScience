@@ -68,3 +68,49 @@ export async function postApiJson<T = Record<string, unknown>>(
     window.clearTimeout(timer);
   }
 }
+
+export async function uploadMediaFile(
+  file: File,
+  timeoutMs = 120000
+): Promise<{ url: string; fileName: string }> {
+  const baseUrl = getApiBaseUrl();
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/upload-media`, {
+      method: "POST",
+      body: formData,
+      signal: controller.signal,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.ok === false || !data?.url) {
+      const errMsg =
+        typeof data?.error === "string" && data.error.trim()
+          ? data.error.trim()
+          : `Erreur lors de l’envoi du fichier (${res.status})`;
+      throw new Error(errMsg);
+    }
+
+    return {
+      url: String(data.url),
+      fileName: String(data.fileName || file.name),
+    };
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("L’envoi du fichier a expiré. Vérifiez votre connexion et réessayez.");
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        "Impossible de joindre le serveur d’upload. Lancez le backend (`cd Site/backend && npm run dev`) ou configurez Firebase Storage."
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}

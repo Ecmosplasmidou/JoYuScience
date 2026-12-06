@@ -47,6 +47,7 @@ import {
   Plus,
 } from "lucide-react";
 import { auth, db, getSecondaryAuth, storage } from "../lib/firebase";
+import { uploadMediaFile } from "../lib/api";
 import { useAuth, type AccountRole } from "../context/AuthContext";
 import { CATALOG_SECTIONS } from "../data/catalog";
 import { AdminCalendarManager } from "../components/sections/AdminCalendarManager";
@@ -205,15 +206,6 @@ function parsePriceInt(raw: string): number {
   return Number.isNaN(num) ? 0 : Math.max(0, Number(num.toFixed(2)));
 }
 
-function readLocalFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Impossible de lire le fichier sélectionné."));
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.readAsDataURL(file);
-  });
-}
-
 function readLocalImageAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -314,6 +306,18 @@ export function AdminPage() {
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const [catalogPopup, setCatalogPopup] = useState<{
+    open: boolean;
+    status: "success" | "error";
+    title: string;
+    message: string;
+    details?: string[];
+  }>({
+    open: false,
+    status: "success",
+    title: "",
+    message: "",
+  });
   const [savingProduct, setSavingProduct] = useState(false);
 
   // Gestion CRUD Comptes (Admin / Superadmin)
@@ -812,58 +816,74 @@ export function AdminPage() {
     e.preventDefault();
     setCatalogStatus(null);
 
-    if (!prodTitle.trim()) {
-      setCatalogStatus({
-        type: "error",
-        message: "Veuillez saisir un nom pour le produit ou service.",
-      });
-      return;
-    }
+    const validationErrors: string[] = [];
 
+    if (uploadingIbookFile) {
+      validationErrors.push(
+        "Un fichier MP4 / PDF est encore en cours de téléversement. Patientez jusqu’à 100 % avant d’enregistrer."
+      );
+    }
+    if (prodTitle.trim().length < 2) {
+      validationErrors.push("Le nom du produit doit contenir au moins 2 caractères.");
+    }
+    const numericPrice = parsePriceInt(prodPrice);
+    if (Number.isNaN(numericPrice) || numericPrice < 0) {
+      validationErrors.push("Le prix en chiffres doit être un nombre supérieur ou égal à 0.");
+    }
+    if (!prodPriceDisplay.trim()) {
+      validationErrors.push("Le prix affiché à l’écran est obligatoire (ex. 29,96 € ou Sur devis).");
+    }
     if (selectedCategories.length === 0) {
-      setCatalogStatus({
-        type: "error",
-        message: "Veuillez sélectionner au moins une catégorie dans le menu déroulant.",
-      });
-      return;
+      validationErrors.push("Veuillez sélectionner au moins une catégorie dans le menu déroulant.");
     }
-
     if (!prodImage.trim() || !isSafeHref(prodImage)) {
-      setCatalogStatus({
-        type: "error",
-        message:
-          "Veuillez ajouter une image valide (fichier local ou URL commençant par https:// ou /).",
-      });
-      return;
+      validationErrors.push(
+        "Veuillez ajouter une image valide (fichier local ou URL commençant par https:// ou /)."
+      );
     }
-
+    if (prodDescription.trim().length < 10) {
+      validationErrors.push("La description courte doit contenir au moins 10 caractères.");
+    }
     if (
       selectedCategories.includes("ibooks") &&
       prodDownloadUrl.trim() &&
       !isSafeHref(prodDownloadUrl)
     ) {
-      setCatalogStatus({
-        type: "error",
+      validationErrors.push(
+        "Le lien du fichier iBook / MP4 est invalide (importez un fichier ou saisissez une URL https://)."
+      );
+    }
+
+    const isEditingExisting = selectedProductToEditId !== "__new__";
+    const cleanId = isEditingExisting
+      ? selectedProductToEditId
+      : slugifyProductId(prodId.trim() || prodTitle);
+
+    if (!cleanId) {
+      validationErrors.push(
+        "L’identifiant court du produit est invalide (utilisez des lettres ou chiffres sans espaces)."
+      );
+    }
+
+    if (validationErrors.length > 0) {
+      const summary = validationErrors[0];
+      setCatalogStatus({ type: "error", message: summary });
+      setCatalogPopup({
+        open: true,
+        status: "error",
+        title: isEditingExisting
+          ? "Mise à jour impossible"
+          : "Création du produit impossible",
         message:
-          "Le lien du fichier iBook est invalide (utilisez un fichier importé ou une URL https://).",
+          "Certains champs sont manquants ou incorrects. Corrigez les points suivants avant de valider :",
+        details: validationErrors,
       });
       return;
     }
 
     setSavingProduct(true);
-    const isEditingExisting = selectedProductToEditId !== "__new__";
 
     try {
-      const cleanId = isEditingExisting
-        ? selectedProductToEditId
-        : prodId.trim() ||
-          prodTitle
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "");
-
-      const numericPrice = parsePriceInt(prodPrice);
       const formattedDisplay =
         prodPriceDisplay.trim() || `${numericPrice.toLocaleString("fr-FR")} €`;
 
@@ -898,7 +918,11 @@ export function AdminPage() {
             updatedAt: serverTimestamp(),
           });
         } catch {
-          await setDoc(docRef, { ...payload, updatedAt: serverTimestamp() }, { merge: true });
+          await setDoc(
+            docRef,
+            { ...payload, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
         }
       } else {
         await setDoc(docRef, {
@@ -910,18 +934,59 @@ export function AdminPage() {
 
       setSelectedProductToEditId(cleanId);
       setProdId(cleanId);
+      const successMsg = isEditingExisting
+        ? `Le produit « ${payload.title} » a bien été mis à jour dans le catalogue.`
+        : `Le nouveau produit « ${payload.title} » a bien été ajouté au catalogue.`;
       setCatalogStatus({
         type: "success",
-        message: isEditingExisting
-          ? `Le produit « ${payload.title} » a bien été modifié dans la base de données.`
-          : `Le nouveau produit « ${payload.title} » a bien été ajouté au catalogue.`,
+        message: successMsg,
+      });
+      setCatalogPopup({
+        open: true,
+        status: "success",
+        title: isEditingExisting
+          ? "Produit mis à jour avec succès"
+          : "Produit ajouté avec succès",
+        message: successMsg,
+        details: [
+          `Identifiant : ${cleanId}`,
+          `Tarif affiché : ${payload.priceDisplay}`,
+          ...(selectedCategories.includes("ibooks")
+            ? [
+                payload.downloadUrl
+                  ? `Fichier joint : ${payload.downloadFileName || "Prêt au téléchargement"}`
+                  : "Aucun fichier téléchargeable joint pour le moment",
+              ]
+            : []),
+        ],
       });
     } catch (err: any) {
+      const code = String(err?.code || "");
+      let reason =
+        err?.message ||
+        "Une erreur inattendue est survenue lors de l’enregistrement dans Firestore.";
+      if (code === "permission-denied") {
+        reason =
+          "Permissions Firestore insuffisantes : vérifiez que votre compte possède bien le rôle admin ou superadmin.";
+      } else if (
+        code === "invalid-argument" ||
+        reason.toLowerCase().includes("longer than") ||
+        reason.toLowerCase().includes("maximum size")
+      ) {
+        reason =
+          "Le document dépasse la taille maximale autorisée par Firestore (1 Mo). Utilisez l’upload serveur / Firebase Storage ou un lien URL pour l’image ou le fichier MP4.";
+      }
       setCatalogStatus({
         type: "error",
-        message:
-          err?.message ||
-          "Une erreur est survenue lors de l'enregistrement du produit. Vérifiez vos droits administrateur.",
+        message: reason,
+      });
+      setCatalogPopup({
+        open: true,
+        status: "error",
+        title: isEditingExisting
+          ? "Échec de la mise à jour"
+          : "Échec de la création du produit",
+        message: reason,
       });
     } finally {
       setSavingProduct(false);
@@ -1221,6 +1286,81 @@ export function AdminPage() {
 
   return (
     <div>
+      {/* POPUP SUCCÈS / ERREUR CRÉATION & MISE À JOUR PRODUIT */}
+      {catalogPopup.open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-[#dfd9ca] rounded-[24px] max-w-[480px] w-full p-6 sm:p-8 shadow-2xl space-y-4 relative">
+            <button
+              type="button"
+              onClick={() => setCatalogPopup((prev) => ({ ...prev, open: false }))}
+              aria-label="Fermer"
+              className="w-9 h-9 rounded-full bg-[#fbf9f4] hover:bg-[#efeae0] text-[#141f1b] inline-flex items-center justify-center absolute top-4 right-4 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-start gap-3.5 pr-8">
+              <span
+                className={`w-11 h-11 rounded-2xl inline-flex items-center justify-center shrink-0 ${
+                  catalogPopup.status === "success"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-red-100 text-red-700"
+                }`}
+              >
+                {catalogPopup.status === "success" ? (
+                  <CheckCircle2 className="w-6 h-6" />
+                ) : (
+                  <AlertCircle className="w-6 h-6" />
+                )}
+              </span>
+              <h3
+                className={`font-heading text-xl sm:text-2xl font-bold ${
+                  catalogPopup.status === "success" ? "text-[#0f4a38]" : "text-red-800"
+                }`}
+              >
+                {catalogPopup.title}
+              </h3>
+            </div>
+
+            <p className="text-sm text-[#2f3b37] leading-relaxed">
+              {catalogPopup.message}
+            </p>
+
+            {catalogPopup.details && catalogPopup.details.length > 0 && (
+              <ul
+                className={`rounded-xl p-3.5 text-xs space-y-1.5 list-disc pl-6 ${
+                  catalogPopup.status === "success"
+                    ? "bg-[#f7f4ec] text-[#0f4a38]"
+                    : "bg-red-50 text-red-800"
+                }`}
+              >
+                {catalogPopup.details.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setCatalogPopup((prev) => ({ ...prev, open: false }))}
+                className={`px-6 py-2.5 rounded-full text-sm font-bold text-white cursor-pointer ${
+                  catalogPopup.status === "success"
+                    ? "bg-[#0f4a38] hover:bg-[#093124]"
+                    : "bg-red-700 hover:bg-red-800"
+                }`}
+              >
+                {catalogPopup.status === "success" ? "Parfait" : "Corriger"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* BANNIÈRE ADMIN */}
       <section className="bg-gradient-to-br from-[#0f4a38] to-[#093124] text-white py-12 border-b border-[#b89961]">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -2353,6 +2493,7 @@ export function AdminPage() {
               <form
                 ref={catalogFormRef}
                 onSubmit={handleAddOrUpdateCatalogProduct}
+                noValidate
                 className="bg-white border border-[#dfd9ca] rounded-2xl p-6 sm:p-7 shadow-xs space-y-4 scroll-mt-24"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfd9ca] pb-3">
@@ -2935,15 +3076,10 @@ export function AdminPage() {
                                 setProdDownloadUrl(url);
                                 setProdDownloadFileName(file.name);
                               } catch {
-                                // Repli base64 si Firebase Storage est indisponible (limite Firestore ~700 Ko)
-                                if (file.size > 700 * 1024) {
-                                  throw new Error(
-                                    "L’envoi vers Firebase Storage a échoué et ce fichier dépasse 700 Ko pour le stockage direct dans Firestore. Activez les règles Firebase Storage ou collez un lien direct (URL) vers votre vidéo MP4 / PDF."
-                                  );
-                                }
-                                const dataUrl = await readLocalFileAsDataUrl(file);
-                                setProdDownloadUrl(dataUrl);
-                                setProdDownloadFileName(file.name);
+                                // Repli automatique vers le serveur backend (sans limite de 700 Ko — jusqu'à 100 Mo pour MP4 / PDF)
+                                const uploaded = await uploadMediaFile(file);
+                                setProdDownloadUrl(uploaded.url);
+                                setProdDownloadFileName(uploaded.fileName);
                               }
                             } catch (err: unknown) {
                               setCatalogStatus({
@@ -3101,10 +3237,12 @@ export function AdminPage() {
 
                 <button
                   type="submit"
-                  disabled={savingProduct}
-                  className="w-full bg-[#0f4a38] hover:bg-[#093124] text-white font-bold text-sm py-3.5 rounded-full border border-[#b89961] shadow-md cursor-pointer"
+                  disabled={savingProduct || uploadingIbookFile}
+                  className="w-full bg-[#0f4a38] hover:bg-[#093124] disabled:opacity-60 text-white font-bold text-sm py-3.5 rounded-full border border-[#b89961] shadow-md cursor-pointer"
                 >
-                  {savingProduct
+                  {uploadingIbookFile
+                    ? `Téléversement du fichier en cours (${uploadIbookProgress}%)...`
+                    : savingProduct
                     ? "Enregistrement..."
                     : selectedProductToEditId === "__new__"
                     ? "Ajouter le produit au catalogue →"

@@ -77,7 +77,7 @@ export function Header() {
           <img
             src="/assets/Logo-svg/Logo_desktop.svg"
             alt="JoYu Science — Neuroscience • Leadership • Corps • Esprit"
-            className="hidden lg:block h-11 w-auto max-w-[190px] object-contain mix-blend-multiply"
+            className="hidden lg:block h-11 w-auto max-w-[200px] object-contain mix-blend-multiply"
           />
           <img
             src="/assets/Logo-svg/Logo_tablette-mobile.svg"
