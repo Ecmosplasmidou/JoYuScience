@@ -29,6 +29,7 @@ function createFirestoreDb(): Firestore {
 }
 
 export const auth = getAuth(app);
+auth.languageCode = "fr";
 export const db = createFirestoreDb();
 export const storage = getStorage(app);
 

@@ -4,12 +4,15 @@ import { VennDiagramSvg } from "../components/sections/VennDiagramSvg";
 import { BookingWidget } from "../components/sections/BookingWidget";
 import { useAuth } from "../context/AuthContext";
 import {
+  deduplicateCatalogItemsByCategory,
   getProductDetailUrl,
   isParticulierCatalogItem,
   isStandaloneProduct,
   useCatalogProducts,
   type EnrichedCatalogItem,
 } from "../lib/useCatalogProducts";
+import { renderTitleWithGold } from "../components/sections/CatalogShowcase";
+import { HorizontalProductScroller } from "../components/sections/HorizontalProductScroller";
 
 type ParticulierCategoryFilter =
   | "essentiels"
@@ -33,40 +36,12 @@ const PARTICULIER_FILTER_PILLS: Array<{
 
 const ESSENTIAL_PARTICULIER_IDS = [
   "seance-decouverte",
-  "package-coaching-5",
+  "formation-decouverte",
   "breathwork-individuel",
   "retraite-joyu-reset",
   "accompagnement-nutritionnel",
   "ibook-joy-food",
 ];
-
-function renderTitleWithGold(title: string, highlightGold?: string) {
-  if (highlightGold && !title.includes(highlightGold)) {
-    return (
-      <>
-        {title} <span className="text-[#96763f]">{highlightGold}</span>
-      </>
-    );
-  }
-  const token =
-    highlightGold && title.includes(highlightGold)
-      ? highlightGold
-      : title.includes("Joy Food®")
-      ? "Joy Food®"
-      : title.includes("JOY FOOD®")
-      ? "JOY FOOD®"
-      : null;
-
-  if (!token) return title;
-  const idx = title.indexOf(token);
-  return (
-    <>
-      {title.slice(0, idx)}
-      <span className="text-[#96763f]">{token}</span>
-      {title.slice(idx + token.length)}
-    </>
-  );
-}
 
 export function ParticuliersPage() {
   const { user, profile } = useAuth();
@@ -88,37 +63,44 @@ export function ParticuliersPage() {
       });
     });
 
-    if (partFilter === "all") return ordered;
+    if (partFilter === "all") {
+      return deduplicateCatalogItemsByCategory(ordered);
+    }
 
     if (partFilter === "essentiels") {
-      const picked: EnrichedCatalogItem[] = [];
+      const candidates: EnrichedCatalogItem[] = [];
       for (const id of ESSENTIAL_PARTICULIER_IDS) {
         const match = ordered.find((i) => i.id === id);
-        if (match) picked.push(match);
+        if (match) candidates.push(match);
       }
       for (const item of ordered) {
-        if (picked.length >= 6) break;
-        if (!picked.some((p) => p.id === item.id)) picked.push(item);
+        if (!candidates.some((p) => p.id === item.id)) candidates.push(item);
       }
-      return picked;
+      return deduplicateCatalogItemsByCategory(candidates).slice(0, 6);
     }
 
     if (partFilter === "ibooks") {
-      return ordered.filter(
-        (i) => isStandaloneProduct(i) || i.categories.includes("ibooks")
+      return deduplicateCatalogItemsByCategory(
+        ordered.filter(
+          (i) => isStandaloneProduct(i) || i.categories.includes("ibooks")
+        )
       );
     }
 
     if (partFilter === "ateliers") {
-      return ordered.filter(
-        (i) =>
-          i.categories.includes("ateliers") ||
-          i.sectionNumber === "05" ||
-          i.sectionNumber === "06"
+      return deduplicateCatalogItemsByCategory(
+        ordered.filter(
+          (i) =>
+            i.categories.includes("ateliers") ||
+            i.sectionNumber === "05" ||
+            i.sectionNumber === "06"
+        )
       );
     }
 
-    return ordered.filter((i) => i.categories.includes(partFilter));
+    return deduplicateCatalogItemsByCategory(
+      ordered.filter((i) => i.categories.includes(partFilter))
+    );
   }, [allItems, profile?.role, partFilter]);
 
   const isEntrepriseConnected =
@@ -278,14 +260,14 @@ export function ParticuliersPage() {
               Chargement des offres...
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+            <HorizontalProductScroller variant="green">
               {particulierProducts.map((item) => {
                 const standalone = isStandaloneProduct(item);
                 return (
                   <Link
                     key={item.id}
                     to={getProductDetailUrl(item)}
-                    className="group bg-white border border-[#e4ded0] hover:border-[#bfa36f] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(24,34,30,0.08)] transition-all"
+                    className="group w-[300px] sm:w-[340px] lg:w-[368px] shrink-0 snap-start bg-white border border-[#e4ded0] hover:border-[#bfa36f] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(24,34,30,0.08)] transition-all"
                   >
                     <div>
                       <div className="relative w-full h-48 overflow-hidden bg-[#f5f1e8]">
@@ -342,7 +324,7 @@ export function ParticuliersPage() {
                   </Link>
                 );
               })}
-            </div>
+            </HorizontalProductScroller>
           )}
 
           {partFilter === "essentiels" && (

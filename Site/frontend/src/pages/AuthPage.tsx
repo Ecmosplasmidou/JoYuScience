@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, MailCheck, RefreshCw } from "lucide-react";
 import { useAuth, type AccountRole } from "../context/AuthContext";
+import { ADMIN_ROUTE_PATH } from "../lib/adminRoute";
 import {
   formatSiretInput,
   isValidEmail,
@@ -12,13 +13,20 @@ import {
   sanitizePhoneInput,
 } from "../lib/validation";
 
-type AuthMode = "login" | "register" | "forgot" | "complete-phone";
+type AuthMode = "login" | "register" | "forgot" | "reset-password" | "complete-phone";
 type UserUniverse = "particulier" | "entreprise";
 
-function mapFirebaseError(code?: string, fallback?: string): string {
+function mapFirebaseError(
+  code?: string,
+  fallback?: string,
+  contextMode?: AuthMode
+): string {
   switch (code) {
-    case "auth/invalid-credential":
     case "auth/user-not-found":
+      return contextMode === "forgot"
+        ? "Aucun compte n’est associé à cette adresse e-mail."
+        : "Adresse e-mail ou mot de passe incorrect.";
+    case "auth/invalid-credential":
     case "auth/wrong-password":
       return "Adresse e-mail ou mot de passe incorrect.";
     case "auth/email-already-in-use":
@@ -27,10 +35,14 @@ function mapFirebaseError(code?: string, fallback?: string): string {
       return "Le mot de passe doit contenir au moins 6 caractères.";
     case "auth/invalid-email":
       return "Veuillez saisir une adresse e-mail valide.";
+    case "auth/expired-action-code":
+      return "Ce lien de réinitialisation a expiré. Veuillez en demander un nouveau.";
+    case "auth/invalid-action-code":
+      return "Ce lien de réinitialisation est invalide ou a déjà été utilisé.";
     case "auth/popup-closed-by-user":
       return "La fenêtre de connexion Google a été fermée avant la validation.";
     case "auth/too-many-requests":
-      return "Trop de tentatives. Veuillez patienter quelques instants.";
+      return "Trop de tentatives. Veuillez patienter quelques instants avant de réessayer.";
     default:
       return fallback || "Une erreur est survenue. Veuillez réessayer.";
   }
@@ -39,7 +51,14 @@ function mapFirebaseError(code?: string, fallback?: string): string {
 export function AuthPage() {
   const [searchParams] = useSearchParams();
   const explicitRedirect = searchParams.get("redirect");
-  const initialMode = (searchParams.get("mode") as AuthMode) || "login";
+  const rawModeParam = searchParams.get("mode");
+  const oobCodeParam = searchParams.get("oobCode");
+  const initialMode: AuthMode =
+    rawModeParam === "resetPassword" && oobCodeParam
+      ? "reset-password"
+      : rawModeParam === "register" || rawModeParam === "forgot"
+      ? rawModeParam
+      : "login";
   const initialUniverse =
     (searchParams.get("universe") as UserUniverse) || "particulier";
 
@@ -49,6 +68,7 @@ export function AuthPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   // Champs d'inscription Entreprise
@@ -60,6 +80,11 @@ export function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resetOobCode, setResetOobCode] = useState<string | null>(oobCodeParam);
+  const [resetEmailVerified, setResetEmailVerified] = useState<string | null>(null);
+  const [verifyingCode, setVerifyingCode] = useState(false);
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
   const [pendingAdminSent, setPendingAdminSent] = useState(false);
 
   const {
@@ -70,6 +95,8 @@ export function AuthPage() {
     register,
     registerEntreprise,
     resetPassword,
+    verifyResetCode,
+    confirmResetPassword,
     profile,
   } = useAuth();
   const navigate = useNavigate();
@@ -77,7 +104,7 @@ export function AuthPage() {
   const resolveDestination = (role: AccountRole): string => {
     const fallback =
       role === "admin" || role === "superadmin"
-        ? "/admin"
+        ? ADMIN_ROUTE_PATH
         : role === "entreprise"
         ? "/entreprises"
         : "/particuliers";
@@ -89,23 +116,90 @@ export function AuthPage() {
 
   useEffect(() => {
     const u = searchParams.get("universe") as UserUniverse | null;
-    const m = searchParams.get("mode") as AuthMode | null;
+    const m = searchParams.get("mode");
+    const code = searchParams.get("oobCode");
+
     if (u === "entreprise" || u === "particulier") {
       setUniverse(u);
     }
-    if (m === "login" || m === "register" || m === "forgot") {
+
+    if (m === "resetPassword" && code) {
+      setMode("reset-password");
+      setResetOobCode(code);
+      setPasswordUpdated(false);
+      setPassword("");
+      setConfirmPassword("");
+    } else if (m === "login" || m === "register" || m === "forgot") {
       setMode(m);
     }
+
     setErrorMsg(null);
     setPendingAdminSent(false);
   }, [searchParams]);
+
+  // Vérification automatique du lien de réinitialisation Firebase (?mode=resetPassword&oobCode=...)
+  useEffect(() => {
+    if (mode !== "reset-password" || !resetOobCode) return;
+    let cancelled = false;
+    setVerifyingCode(true);
+    setErrorMsg(null);
+
+    verifyResetCode(resetOobCode)
+      .then((verifiedEmail) => {
+        if (cancelled) return;
+        setResetEmailVerified(verifiedEmail);
+        setEmail(verifiedEmail);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const firebaseErr = err as { code?: string; message?: string };
+        setResetEmailVerified(null);
+        setErrorMsg(
+          mapFirebaseError(firebaseErr.code, firebaseErr.message, "reset-password")
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setVerifyingCode(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, resetOobCode]);
+
+  // Compte à rebours avant de pouvoir renvoyer un e-mail de réinitialisation
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   const switchMode = (newMode: AuthMode) => {
     setMode(newMode);
     setErrorMsg(null);
     setResetSent(false);
+    setPasswordUpdated(false);
     setPendingAdminSent(false);
     setShowPassword(false);
+    setConfirmPassword("");
+  };
+
+  const handleResendResetEmail = async () => {
+    if (resendCooldown > 0 || submitting || !isValidEmail(email)) return;
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await resetPassword(email);
+      setResetSent(true);
+      setResendCooldown(30);
+    } catch (err: unknown) {
+      const firebaseErr = err as { code?: string; message?: string };
+      setErrorMsg(mapFirebaseError(firebaseErr.code, firebaseErr.message, "forgot"));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const switchUniverse = (newUniv: UserUniverse) => {
@@ -127,7 +221,7 @@ export function AuthPage() {
       }
     } catch (err: unknown) {
       const firebaseErr = err as { code?: string; message?: string };
-      setErrorMsg(mapFirebaseError(firebaseErr.code, firebaseErr.message));
+      setErrorMsg(mapFirebaseError(firebaseErr.code, firebaseErr.message, mode));
     } finally {
       setSubmitting(false);
     }
@@ -138,9 +232,28 @@ export function AuthPage() {
     setErrorMsg(null);
 
     // Validations Poka-Yoke avant appel Firebase
-    if (mode !== "complete-phone" && !isValidEmail(email)) {
+    if (
+      mode !== "complete-phone" &&
+      mode !== "reset-password" &&
+      !isValidEmail(email)
+    ) {
       setErrorMsg("Veuillez saisir une adresse e-mail valide (ex. nom@domaine.fr).");
       return;
+    }
+
+    if (mode === "reset-password") {
+      if (password.length < 6) {
+        setErrorMsg("Le nouveau mot de passe doit contenir au moins 6 caractères.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg("Les deux mots de passe ne correspondent pas.");
+        return;
+      }
+      if (!resetOobCode) {
+        setErrorMsg("Lien de réinitialisation manquant ou expiré.");
+        return;
+      }
     }
 
     if (mode === "register" || mode === "complete-phone") {
@@ -183,6 +296,15 @@ export function AuthPage() {
       if (mode === "forgot") {
         await resetPassword(email);
         setResetSent(true);
+        setResendCooldown(30);
+        return;
+      }
+
+      if (mode === "reset-password" && resetOobCode) {
+        await confirmResetPassword(resetOobCode, password);
+        setPasswordUpdated(true);
+        setPassword("");
+        setConfirmPassword("");
         return;
       }
 
@@ -224,7 +346,7 @@ export function AuthPage() {
       }
     } catch (err: unknown) {
       const firebaseErr = err as { code?: string; message?: string };
-      setErrorMsg(mapFirebaseError(firebaseErr.code, firebaseErr.message));
+      setErrorMsg(mapFirebaseError(firebaseErr.code, firebaseErr.message, mode));
     } finally {
       setSubmitting(false);
     }
@@ -282,6 +404,7 @@ export function AuthPage() {
             {mode === "register" &&
               (isPlum ? "Créer un compte Entreprise" : "Créer un compte")}
             {mode === "forgot" && "Mot de passe oublié"}
+            {mode === "reset-password" && "Nouveau mot de passe"}
             {mode === "complete-phone" && "Finalisez votre profil"}
           </h1>
           <p className="text-[15px] text-[#5b6963] mt-2 leading-relaxed">
@@ -297,6 +420,12 @@ export function AuthPage() {
             {!isPlum &&
               mode === "login" &&
               "Accédez à votre espace personnel, vos rendez-vous et vos guides Joy Food®."}
+            {mode === "forgot" &&
+              "Saisissez l’adresse e-mail de votre compte pour recevoir un lien sécurisé de réinitialisation."}
+            {mode === "reset-password" &&
+              (resetEmailVerified
+                ? `Choisissez un nouveau mot de passe pour ${resetEmailVerified}.`
+                : "Définissez un nouveau mot de passe pour sécuriser votre compte.")}
           </p>
         </div>
 
@@ -338,14 +467,106 @@ export function AuthPage() {
           </div>
         )}
 
-        {resetSent && (
-          <div className="mb-5 p-4 rounded-2xl bg-[#faf8f3] border-l-3 border-l-[#124837] text-sm text-[#33403b]">
-            Un e-mail de réinitialisation vient d’être envoyé à{" "}
-            <strong>{email}</strong>.
-          </div>
-        )}
+        {mode === "forgot" && resetSent ? (
+          <div className="p-6 rounded-2xl bg-[#faf8f3] border border-[#dcd5c5] text-center space-y-4">
+            <div
+              className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center ${
+                isPlum
+                  ? "bg-[#463256]/10 text-[#463256]"
+                  : "bg-[#124837]/10 text-[#124837]"
+              }`}
+            >
+              <MailCheck className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2
+                className={`font-heading text-xl font-medium ${
+                  isPlum ? "text-[#463256]" : "text-[#124837]"
+                }`}
+              >
+                E-mail envoyé !
+              </h2>
+              <p className="text-sm text-[#33403b] leading-relaxed">
+                Si un compte est associé à <strong>{email}</strong>, un lien de
+                réinitialisation vient d’être envoyé. Pensez à vérifier votre
+                dossier <strong>Courriers indésirables (spams)</strong>.
+              </p>
+            </div>
 
-        {pendingAdminSent ? (
+            <div className="pt-2 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handleResendResetEmail}
+                disabled={submitting || resendCooldown > 0}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-white hover:bg-[#f5f1e8] text-[#18221e] text-sm font-semibold border border-[#dcd5c5] disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                {resendCooldown > 0
+                  ? `Renvoyer l’e-mail (${resendCooldown} s)`
+                  : "Renvoyer l’e-mail"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setResetSent(false);
+                  setErrorMsg(null);
+                }}
+                className="text-xs font-semibold text-[#5b6963] hover:text-[#18221e] py-1 cursor-pointer"
+              >
+                Utiliser une autre adresse e-mail
+              </button>
+            </div>
+          </div>
+        ) : mode === "reset-password" && passwordUpdated ? (
+          <div className="p-6 rounded-2xl bg-[#faf8f3] border border-[#dcd5c5] text-center space-y-4">
+            <div className="w-12 h-12 rounded-full mx-auto flex items-center justify-center bg-[#124837]/10 text-[#124837]">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-heading text-xl font-medium text-[#124837]">
+                Mot de passe mis à jour
+              </h2>
+              <p className="text-sm text-[#33403b] leading-relaxed">
+                Votre nouveau mot de passe a bien été enregistré. Vous pouvez
+                désormais vous connecter à votre espace.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className={`w-full text-white font-semibold text-[15px] py-3.5 rounded-full transition-colors cursor-pointer ${
+                isPlum
+                  ? "bg-[#463256] hover:bg-[#332340]"
+                  : "bg-[#124837] hover:bg-[#0b3326]"
+              }`}
+            >
+              Se connecter &rarr;
+            </button>
+          </div>
+        ) : mode === "reset-password" && verifyingCode ? (
+          <div className="py-10 text-center text-sm text-[#5b6963]">
+            Vérification du lien de réinitialisation…
+          </div>
+        ) : mode === "reset-password" && !resetEmailVerified ? (
+          <div className="p-6 rounded-2xl bg-[#faf8f3] border border-[#dcd5c5] text-center space-y-4">
+            <p className="text-sm text-[#33403b]">
+              Ce lien n’est plus valide. Vous pouvez demander un nouveau lien de
+              réinitialisation ci-dessous.
+            </p>
+            <button
+              type="button"
+              onClick={() => switchMode("forgot")}
+              className={`w-full text-white font-semibold text-sm py-3.5 rounded-full transition-colors cursor-pointer ${
+                isPlum
+                  ? "bg-[#463256] hover:bg-[#332340]"
+                  : "bg-[#124837] hover:bg-[#0b3326]"
+              }`}
+            >
+              Demander un nouveau lien &rarr;
+            </button>
+          </div>
+        ) : pendingAdminSent ? (
           <div className="p-6 rounded-2xl bg-[#f8f6fb] border border-[#e2d9ea] text-[15px] space-y-3 text-center">
             <h3 className="font-heading text-xl font-medium text-[#463256]">
               Demande transmise à l’administrateur
@@ -453,7 +674,7 @@ export function AuthPage() {
               </div>
             )}
 
-            {mode !== "complete-phone" && (
+            {mode !== "complete-phone" && mode !== "reset-password" && (
               <div>
                 <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
                   Adresse e-mail *
@@ -490,17 +711,23 @@ export function AuthPage() {
               </div>
             )}
 
-            {(mode === "login" || mode === "register") && (
+            {(mode === "login" || mode === "register" || mode === "reset-password") && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-sm font-semibold text-[#18221e]">
-                    Mot de passe *
+                    {mode === "reset-password"
+                      ? "Nouveau mot de passe *"
+                      : "Mot de passe *"}
                   </label>
                   {mode === "login" && (
                     <button
                       type="button"
                       onClick={() => switchMode("forgot")}
-                      className="text-sm font-medium text-[#96763f] hover:text-[#124837] cursor-pointer"
+                      className={`text-sm font-medium cursor-pointer ${
+                        isPlum
+                          ? "text-[#463256] hover:text-[#96763f]"
+                          : "text-[#96763f] hover:text-[#124837]"
+                      }`}
                     >
                       Mot de passe oublié ?
                     </button>
@@ -539,6 +766,24 @@ export function AuthPage() {
               </div>
             )}
 
+            {mode === "reset-password" && (
+              <div>
+                <label className="block text-sm font-semibold text-[#18221e] mb-1.5">
+                  Confirmer le nouveau mot de passe *
+                </label>
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  placeholder="••••••••"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full px-4 py-3.5 border border-[#dcd5c5] rounded-xl text-[15px]"
+                />
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
@@ -562,6 +807,8 @@ export function AuthPage() {
                 ? "Créer mon compte →"
                 : mode === "complete-phone"
                 ? "Enregistrer et continuer →"
+                : mode === "reset-password"
+                ? "Enregistrer le nouveau mot de passe →"
                 : "Envoyer le lien de réinitialisation →"}
             </button>
 
@@ -599,14 +846,18 @@ export function AuthPage() {
           </form>
         )}
 
-        {mode === "forgot" && (
+        {(mode === "forgot" || (mode === "reset-password" && !passwordUpdated)) && (
           <div className="mt-5 text-center">
             <button
               type="button"
               onClick={() => switchMode("login")}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f4a38] hover:text-[#9e7d43] cursor-pointer"
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold cursor-pointer transition-colors ${
+                isPlum
+                  ? "text-[#463256] hover:text-[#96763f]"
+                  : "text-[#124837] hover:text-[#96763f]"
+              }`}
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
               Retour à la connexion
             </button>
           </div>

@@ -53,6 +53,11 @@ export function Footer() {
                   À propos
                 </Link>
               </li>
+              <li>
+                <Link to="/mentions-legales" className="hover:text-[#ead9b5] transition-colors">
+                  Mentions légales
+                </Link>
+              </li>
             </ul>
           </div>
 

@@ -243,7 +243,7 @@ export function AdminPage() {
   const ibookFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Connexion admin
-  const [adminEmailInput, setAdminEmailInput] = useState(ADMIN_EMAIL);
+  const [adminEmailInput, setAdminEmailInput] = useState("");
   const [adminPasswordInput, setAdminPasswordInput] = useState("");
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
   const [adminLoggingIn, setAdminLoggingIn] = useState(false);
@@ -574,7 +574,7 @@ export function AdminPage() {
               Connexion Administrateur
             </h1>
             <p className="text-xs text-[#52605b] mt-1.5">
-              Cet espace est réservé exclusivement au compte <strong>{ADMIN_EMAIL}</strong>.
+              Cet espace est réservé exclusivement aux administrateurs autorisés.
             </p>
           </div>
 
@@ -587,11 +587,12 @@ export function AdminPage() {
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-[#141f1b] mb-1.5">
-                E-mail administrateur
+                E-mail
               </label>
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={adminEmailInput}
                 onChange={(e) => setAdminEmailInput(e.target.value)}
                 className="w-full px-4 py-3 border border-[#dfd9ca] rounded-xl text-sm"
@@ -605,7 +606,6 @@ export function AdminPage() {
               <input
                 type="password"
                 required
-                placeholder="••••••••"
                 value={adminPasswordInput}
                 onChange={(e) => setAdminPasswordInput(e.target.value)}
                 className="w-full px-4 py-3 border border-[#dfd9ca] rounded-xl text-sm"

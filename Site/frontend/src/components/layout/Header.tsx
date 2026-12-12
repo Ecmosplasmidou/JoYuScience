@@ -10,6 +10,7 @@ import {
 } from "../ui/sheet";
 import { useAuth } from "../../context/AuthContext";
 import { useCart } from "../../context/CartContext";
+import { ADMIN_ROUTE_PATH } from "../../lib/adminRoute";
 import { CartDrawer } from "./CartDrawer";
 
 export function Header() {
@@ -164,7 +165,7 @@ export function Header() {
 
                   {isAdmin && (
                     <Link
-                      to="/admin"
+                      to={ADMIN_ROUTE_PATH}
                       onClick={() => setUserMenuOpen(false)}
                       className="block px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#124837] bg-[#faf8f3] hover:bg-[#f0ece1] mb-1 transition-colors"
                     >
@@ -311,7 +312,7 @@ export function Header() {
 
                     {isAdmin && (
                       <Link
-                        to="/admin"
+                        to={ADMIN_ROUTE_PATH}
                         onClick={() => setMobileOpen(false)}
                         className="w-full text-center bg-[#124837] text-white font-semibold text-sm py-3.5 px-5 rounded-full"
                       >

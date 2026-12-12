@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /admin
+Disallow: /gestion-joyu-7x9k4m
+Disallow: /mon-espace
+Disallow: /paiement
+Disallow: /connexion

@@ -3,10 +3,12 @@ import { Link } from "react-router-dom";
 import { VennDiagramSvg } from "../components/sections/VennDiagramSvg";
 import { useAuth } from "../context/AuthContext";
 import {
+  deduplicateCatalogItemsByCategory,
   getProductDetailUrl,
   isEntrepriseCatalogItem,
   useCatalogProducts,
 } from "../lib/useCatalogProducts";
+import { HorizontalProductScroller } from "../components/sections/HorizontalProductScroller";
 
 type B2BCategoryFilter = "all" | "coaching" | "retraites" | "ateliers";
 
@@ -57,11 +59,12 @@ export function EntreprisesPage() {
   const [b2bFilter, setB2bFilter] = useState<B2BCategoryFilter>("all");
 
   const entrepriseProducts = useMemo(() => {
-    return allItems.filter((item) => {
+    const filtered = allItems.filter((item) => {
       if (!isEntrepriseCatalogItem(item, profile?.role)) return false;
       if (b2bFilter === "all") return true;
       return item.categories.includes(b2bFilter);
     });
+    return deduplicateCatalogItemsByCategory(filtered);
   }, [allItems, profile?.role, b2bFilter]);
 
   const isParticulierConnected =
@@ -239,11 +242,11 @@ export function EntreprisesPage() {
               Chargement des solutions entreprises...
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+            <HorizontalProductScroller variant="plum">
               {entrepriseProducts.map((item) => (
                 <article
                   key={item.id}
-                  className="group bg-white border border-[#e4ded0] hover:border-[#463256]/45 rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(70,50,86,0.08)] transition-all"
+                  className="group w-[300px] sm:w-[340px] lg:w-[368px] shrink-0 snap-start bg-white border border-[#e4ded0] hover:border-[#463256]/45 rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(70,50,86,0.08)] transition-all"
                 >
                   <Link to={getProductDetailUrl(item)} className="block flex-1">
                     <div className="relative w-full h-48 overflow-hidden bg-[#f5f1e8]">
@@ -303,7 +306,7 @@ export function EntreprisesPage() {
                   </div>
                 </article>
               ))}
-            </div>
+            </HorizontalProductScroller>
           )}
         </div>
       </section>

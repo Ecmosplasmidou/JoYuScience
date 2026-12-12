@@ -79,6 +79,39 @@ export function isEntrepriseCatalogItem(
   );
 }
 
+export function isDedicatedCoverItem(
+  item: Pick<CatalogItem, "title" | "highlightGold">
+): boolean {
+  const normalized = `${item.title} ${item.highlightGold ?? ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return normalized.includes("50 cles sante");
+}
+
+export function deduplicateCatalogItemsByCategory(
+  items: EnrichedCatalogItem[]
+): EnrichedCatalogItem[] {
+  const seenSections = new Set<string>();
+  const seenImages = new Set<string>();
+  const result: EnrichedCatalogItem[] = [];
+
+  for (const item of items) {
+    const img = item.image?.trim() ?? "";
+    const hasSameImage = Boolean(img) && seenImages.has(img);
+    const hasSameSection = seenSections.has(item.sectionNumber);
+
+    if (hasSameImage) continue;
+    if (hasSameSection && !isDedicatedCoverItem(item)) continue;
+
+    seenSections.add(item.sectionNumber);
+    if (img) seenImages.add(img);
+    result.push(item);
+  }
+
+  return result;
+}
+
 export function getProductDetailUrl(
   item: Pick<CatalogItem, "id"> | string
 ): string {

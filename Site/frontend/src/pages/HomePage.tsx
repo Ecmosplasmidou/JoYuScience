@@ -5,12 +5,15 @@ import { BookingWidget } from "../components/sections/BookingWidget";
 import { AnimatedCounter } from "../components/sections/AnimatedCounter";
 import { useAuth } from "../context/AuthContext";
 import {
+  deduplicateCatalogItemsByCategory,
   getProductDetailUrl,
   isItemAllowedForRole,
   isStandaloneProduct,
   useCatalogProducts,
   type EnrichedCatalogItem,
 } from "../lib/useCatalogProducts";
+import { renderTitleWithGold } from "../components/sections/CatalogShowcase";
+import { HorizontalProductScroller } from "../components/sections/HorizontalProductScroller";
 
 const FLAGSHIP_IDS_DEFAULT = [
   "seance-decouverte",
@@ -23,7 +26,7 @@ const FLAGSHIP_IDS_DEFAULT = [
 
 const FLAGSHIP_IDS_PARTICULIER_ONLY = [
   "seance-decouverte",
-  "package-coaching-5",
+  "formation-decouverte",
   "retraite-joyu-reset",
   "breathwork-individuel",
   "accompagnement-nutritionnel",
@@ -48,41 +51,13 @@ const TESTIMONIALS = [
   },
 ];
 
-function renderTitleWithGold(title: string, highlightGold?: string) {
-  if (highlightGold && !title.includes(highlightGold)) {
-    return (
-      <>
-        {title} <span className="text-[#96763f]">{highlightGold}</span>
-      </>
-    );
-  }
-  const token =
-    highlightGold && title.includes(highlightGold)
-      ? highlightGold
-      : title.includes("Joy Food®")
-      ? "Joy Food®"
-      : title.includes("JOY FOOD®")
-      ? "JOY FOOD®"
-      : null;
-
-  if (!token) return title;
-  const idx = title.indexOf(token);
-  return (
-    <>
-      {title.slice(0, idx)}
-      <span className="text-[#96763f]">{token}</span>
-      {title.slice(idx + token.length)}
-    </>
-  );
-}
-
 export function HomePage() {
   const { profile } = useAuth();
   const { allItems, loading: loadingProducts } = useCatalogProducts();
 
   const isParticulierRole = profile?.role === "particulier";
 
-  // Sélection éditoriale de 6 offres phares claires et représentatives
+  // Sélection éditoriale : 1 seule offre par catégorie (aucune image répétée)
   const featuredOffers = useMemo<EnrichedCatalogItem[]>(() => {
     const allowed = allItems.filter((item) =>
       isItemAllowedForRole(item, profile?.role)
@@ -93,20 +68,18 @@ export function HomePage() {
       ? FLAGSHIP_IDS_PARTICULIER_ONLY
       : FLAGSHIP_IDS_DEFAULT;
 
-    const picked: EnrichedCatalogItem[] = [];
+    const orderedCandidates: EnrichedCatalogItem[] = [];
     for (const id of preferredIds) {
       const found = allowed.find((item) => item.id === id);
-      if (found) picked.push(found);
+      if (found) orderedCandidates.push(found);
     }
-
     for (const item of allowed) {
-      if (picked.length >= 6) break;
-      if (!picked.some((p) => p.id === item.id)) {
-        picked.push(item);
+      if (!orderedCandidates.some((p) => p.id === item.id)) {
+        orderedCandidates.push(item);
       }
     }
 
-    return picked.slice(0, 6);
+    return deduplicateCatalogItemsByCategory(orderedCandidates).slice(0, 6);
   }, [allItems, profile?.role, isParticulierRole]);
 
   return (
@@ -310,7 +283,7 @@ export function HomePage() {
               Chargement des accompagnements...
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+            <HorizontalProductScroller variant="green">
               {featuredOffers.map((item) => {
                 const isB2B = item.universe === "entreprises";
                 const standalone = isStandaloneProduct(item);
@@ -319,7 +292,7 @@ export function HomePage() {
                   <Link
                     key={item.id}
                     to={getProductDetailUrl(item)}
-                    className="group bg-white border border-[#e4ded0] hover:border-[#bfa36f] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(24,34,30,0.08)] transition-all"
+                    className="group w-[300px] sm:w-[340px] lg:w-[368px] shrink-0 snap-start bg-white border border-[#e4ded0] hover:border-[#bfa36f] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(24,34,30,0.08)] transition-all"
                   >
                     <div>
                       <div className="relative w-full h-48 overflow-hidden bg-[#f5f1e8]">
@@ -396,7 +369,7 @@ export function HomePage() {
                   </Link>
                 );
               })}
-            </div>
+            </HorizontalProductScroller>
           )}
         </div>
       </section>

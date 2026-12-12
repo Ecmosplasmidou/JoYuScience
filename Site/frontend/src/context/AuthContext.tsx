@@ -12,6 +12,8 @@ import {
   signInWithPopup,
   GoogleAuthProvider,
   sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
   signOut,
   deleteUser,
   updateProfile,
@@ -78,11 +80,13 @@ interface AuthContextType {
     adminMessage?: string;
   }) => Promise<{ pendingApproval: boolean }>;
   resetPassword: (email: string) => Promise<void>;
+  verifyResetCode: (oobCode: string) => Promise<string>;
+  confirmResetPassword: (oobCode: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   unsubscribeAccount: (passwordForReauth?: string) => Promise<void>;
 }
 
-const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "admin@admin.com")
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL)
   .trim()
   .toLowerCase();
 
@@ -492,7 +496,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const resetPassword = async (email: string) => {
-    await sendPasswordResetEmail(auth, email.trim());
+    const cleanEmail = email.trim();
+    auth.languageCode = "fr";
+    const continueUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/connexion?mode=login`
+        : undefined;
+
+    if (continueUrl) {
+      try {
+        await sendPasswordResetEmail(auth, cleanEmail, {
+          url: continueUrl,
+          handleCodeInApp: false,
+        });
+        return;
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code;
+        if (
+          code !== "auth/unauthorized-continue-uri" &&
+          code !== "auth/invalid-continue-uri"
+        ) {
+          throw err;
+        }
+      }
+    }
+
+    await sendPasswordResetEmail(auth, cleanEmail);
+  };
+
+  const verifyResetCode = async (oobCode: string): Promise<string> => {
+    return await verifyPasswordResetCode(auth, oobCode);
+  };
+
+  const confirmResetPassword = async (
+    oobCode: string,
+    newPassword: string
+  ): Promise<void> => {
+    await confirmPasswordReset(auth, oobCode, newPassword);
   };
 
   const logout = async () => {
@@ -547,6 +587,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         registerEntreprise,
         resetPassword,
+        verifyResetCode,
+        confirmResetPassword,
         logout,
         unsubscribeAccount,
       }}
