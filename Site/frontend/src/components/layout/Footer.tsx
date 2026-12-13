@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 
 export function Footer() {
+  const { user } = useAuth();
   return (
     <footer className="bg-[#0e392b] text-white pt-16 pb-10 border-t border-[#bfa36f]/30">
       <div className="max-w-[1200px] mx-auto px-5 md:px-8">
@@ -53,11 +55,6 @@ export function Footer() {
                   À propos
                 </Link>
               </li>
-              <li>
-                <Link to="/mentions-legales" className="hover:text-[#ead9b5] transition-colors">
-                  Mentions légales
-                </Link>
-              </li>
             </ul>
           </div>
 
@@ -84,10 +81,10 @@ export function Footer() {
               </li>
               <li>
                 <Link
-                  to="/boutique/ibook-joy-food"
+                  to="/boutique/ibook-joy-food-50-clés"
                   className="hover:text-[#ead9b5] transition-colors"
                 >
-                  iBook 70 Clés Healthy Joy Food®
+                  iBook 50 Clés Santé Joy Food®
                 </Link>
               </li>
               <li>
@@ -99,12 +96,21 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link
-                  to="/mon-espace"
-                  className="hover:text-[#ead9b5] transition-colors"
-                >
-                  Mon espace client
-                </Link>
+                {user ? (
+                  <Link
+                    to="/mon-espace"
+                    className="hover:text-[#ead9b5] transition-colors"
+                  >
+                    Mon espace client
+                  </Link>
+                ) : (
+                  <Link
+                    to="/connexion?universe=particulier&mode=register"
+                    className="inline-block mt-1 text-sm font-semibold text-[#18221e] bg-[#ead9b5] hover:bg-white px-5 py-2 rounded-full transition-colors"
+                  >
+                    Inscription
+                  </Link>
+                )}
               </li>
             </ul>
           </div>
@@ -117,7 +123,7 @@ export function Footer() {
               Séances à La Réunion, à l’Île Maurice et à distance en visioconférence.
             </p>
             <p className="text-sm text-[#ead9b5] mb-5">
-              Règlement sécurisé par Carte Bancaire (Stripe).
+              Règlement sécurisé par Carte Bancaire.
             </p>
             <div className="flex flex-wrap gap-2.5">
               <Link

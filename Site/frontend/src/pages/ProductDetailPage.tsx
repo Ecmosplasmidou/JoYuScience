@@ -447,12 +447,12 @@ export function ProductDetailPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] items-stretch">
-            <div className="relative h-[240px] sm:h-[300px] lg:h-auto lg:max-h-[420px] bg-[#f5f1e8] overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-[400px_1fr] items-stretch">
+            <div className="relative min-h-[260px] sm:min-h-[340px] lg:min-h-full bg-[#f5f1e8] overflow-hidden">
               <img
                 src={item.image}
                 alt={item.title}
-                className="w-full h-full object-cover object-center"
+                className="absolute inset-0 w-full h-full object-cover object-center"
               />
             </div>
 
