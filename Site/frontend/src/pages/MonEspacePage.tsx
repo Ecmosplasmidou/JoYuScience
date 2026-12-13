@@ -33,6 +33,24 @@ function toMillis(ts: unknown): number {
   return 0;
 }
 
+function formatOrderDate(ts: unknown): string {
+  const ms = toMillis(ts);
+  if (!ms) return "";
+  try {
+    return new Intl.DateTimeFormat("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .format(new Date(ms))
+      .replace(" ", " à ");
+  } catch {
+    return "";
+  }
+}
+
 function normalizeMatchText(raw: string): string {
   return raw
     .toLowerCase()
@@ -371,6 +389,9 @@ export function MonEspacePage() {
                     {eb.productTitle}
                   </strong>
                   <span className="block text-xs text-[#5b6963] mt-1">
+                    {formatOrderDate(eb.createdAt)
+                      ? `Commandé le ${formatOrderDate(eb.createdAt)} • `
+                      : ""}
                     {eb.reference ? `Réf. ${eb.reference} • ` : ""}
                     {Number(eb.amount || 0)
                       .toFixed(2)
@@ -448,6 +469,9 @@ export function MonEspacePage() {
                   </span>
                 </div>
                 <div className="text-xs text-[#5b6963] flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  {formatOrderDate(p.createdAt) && (
+                    <span>Commandé le {formatOrderDate(p.createdAt)}</span>
+                  )}
                   {p.reference && <span>Réf. {p.reference}</span>}
                   {Number(p.quantity || 1) > 1 && (
                     <span>Quantité : {p.quantity}</span>
@@ -587,6 +611,9 @@ export function MonEspacePage() {
                           <div className="flex items-center gap-2.5 flex-wrap mb-1">
                             <span className="text-xs font-semibold uppercase tracking-wider text-[#463256]">
                               Réf. {q.quoteNumber} • {q.slotLabel}
+                              {formatOrderDate(q.createdAt)
+                                ? ` • Demandé le ${formatOrderDate(q.createdAt)}`
+                                : ""}
                             </span>
                             <span
                               className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
@@ -672,9 +699,14 @@ export function MonEspacePage() {
                         <strong className="block text-[#18221e]">
                           {b.offerTitle}
                         </strong>
-                        <span className="text-sm text-[#5b6963]">
+                        <span className="block text-sm text-[#5b6963]">
                           {b.slotLabel} — {b.amount} €
                         </span>
+                        {formatOrderDate(b.createdAt) && (
+                          <span className="block text-xs text-[#5b6963] mt-0.5">
+                            Commandé le {formatOrderDate(b.createdAt)}
+                          </span>
+                        )}
                       </div>
                       <span
                         className={`text-xs font-semibold px-2.5 py-0.5 rounded-full shrink-0 ${

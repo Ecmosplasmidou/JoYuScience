@@ -233,6 +233,38 @@ function readLocalImageAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function toOrderMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === "string") {
+    const parsed = Date.parse(ts);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (typeof ts === "object") {
+    const obj = ts as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === "function") return obj.toMillis();
+    if (typeof obj.seconds === "number") return obj.seconds * 1000;
+  }
+  return 0;
+}
+
+function formatAdminOrderDate(ts: unknown): string {
+  const ms = toOrderMillis(ts);
+  if (!ms) return "—";
+  try {
+    return new Intl.DateTimeFormat("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .format(new Date(ms))
+      .replace(" ", " à ");
+  } catch {
+    return "—";
+  }
+}
+
 export function AdminPage() {
   const { user, profile, loading, isAdmin, isSuperAdmin } = useAuth();
   const [tab, setTab] = useState<AdminTab>("agenda");
@@ -457,6 +489,7 @@ export function AdminPage() {
         phone: p.customerPhone || "",
         amount: Number(p.amount || 0),
         status: "Payé & Confirmé",
+        createdAt: p.createdAt,
       })),
       ...fromBookings.map((b) => ({
         id: `bk-${b.id}`,
@@ -468,8 +501,9 @@ export function AdminPage() {
         phone: b.customerPhone || "",
         amount: Number(b.amount || 0),
         status: "Payé & Confirmé",
+        createdAt: b.createdAt,
       })),
-    ];
+    ].sort((a, b) => toOrderMillis(b.createdAt) - toOrderMillis(a.createdAt));
     if (!qLow) return merged;
     return merged.filter(
       (o) =>
@@ -1795,6 +1829,7 @@ export function AdminPage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-[#fbf9f4] border-b border-[#dfd9ca] font-bold">
                       <tr>
+                        <th className="p-4">Date</th>
                         <th className="p-4">Prestation</th>
                         <th className="p-4">Client</th>
                         <th className="p-4">E-mail &amp; Téléphone</th>
@@ -1806,6 +1841,9 @@ export function AdminPage() {
                     <tbody className="divide-y divide-[#dfd9ca]">
                       {particulierOrders.map((o) => (
                         <tr key={o.id}>
+                          <td className="p-4 text-[#52605b] whitespace-nowrap">
+                            {formatAdminOrderDate(o.createdAt)}
+                          </td>
                           <td className="p-4 font-bold text-[#141f1b]">{o.title}</td>
                           <td className="p-4">{o.clientName}</td>
                           <td className="p-4 text-[#52605b]">
@@ -1853,6 +1891,7 @@ export function AdminPage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-[#fbf9fc] border-b border-[#dfd9ca] font-bold">
                       <tr>
+                        <th className="p-4">Date</th>
                         <th className="p-4">Réf. Devis</th>
                         <th className="p-4">Entreprise &amp; Contact</th>
                         <th className="p-4">Prestation &amp; Dates envisagées</th>
@@ -1864,6 +1903,9 @@ export function AdminPage() {
                     <tbody className="divide-y divide-[#dfd9ca]">
                       {filteredQuotes.map((q) => (
                         <tr key={q.id}>
+                          <td className="p-4 text-[#52605b] whitespace-nowrap">
+                            {formatAdminOrderDate(q.createdAt)}
+                          </td>
                           <td className="p-4 font-bold text-[#452e57]">{q.quoteNumber}</td>
                           <td className="p-4">
                             <strong>{q.companyName}</strong>
@@ -1959,6 +2001,7 @@ export function AdminPage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-[#fbf9f4] border-b border-[#dfd9ca] font-bold">
                       <tr>
+                        <th className="p-4">Date</th>
                         <th className="p-4">iBook / Guide</th>
                         <th className="p-4">Acheteur</th>
                         <th className="p-4">E-mail de livraison</th>
@@ -1969,6 +2012,9 @@ export function AdminPage() {
                     <tbody className="divide-y divide-[#dfd9ca]">
                       {ibookOrders.map((p) => (
                         <tr key={p.id}>
+                          <td className="p-4 text-[#52605b] whitespace-nowrap">
+                            {formatAdminOrderDate(p.createdAt)}
+                          </td>
                           <td className="p-4 font-bold">{p.productTitle}</td>
                           <td className="p-4">{p.customerName}</td>
                           <td className="p-4 text-[#52605b]">{p.customerEmail}</td>

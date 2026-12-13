@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Calendar,
+  Download,
   Lock,
   X,
 } from "lucide-react";
@@ -37,7 +38,7 @@ import {
   sendPersonalizedEmails,
   type NotificationKind,
 } from "../lib/emailNotifications";
-import { FULL_EMAIL_REGEX } from "../lib/validation";
+import { FULL_EMAIL_REGEX, isSafeHref } from "../lib/validation";
 import {
   PayPalButtonsBox,
   type PayPalCaptureResult,
@@ -113,12 +114,57 @@ interface CheckoutDraft {
   participants?: ParticipantData[];
 }
 
+interface PurchasedDownloadItem {
+  title: string;
+  url: string;
+  fileName: string;
+}
+
 interface PaymentPopupState {
   open: boolean;
   status: "success" | "error";
   title: string;
   message: string;
   reference?: string;
+  downloads?: PurchasedDownloadItem[];
+}
+
+function triggerDirectDownload(url: string, fileName: string) {
+  if (!url || !isSafeHref(url)) return;
+
+  if (url.startsWith("data:")) {
+    try {
+      const [header, base64Data] = url.split(",");
+      const mimeMatch = header.match(/data:([^;]+);base64/i);
+      const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
+      const binary = atob(base64Data || "");
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = fileName || "guide-joyu-science.pdf";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+      return;
+    } catch {
+      // Fallback ci-dessous
+    }
+  }
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName || "guide-joyu-science.pdf";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
 }
 
 const DRAFT_STORAGE_KEY = "joyu_checkout_draft_v1";
@@ -224,6 +270,9 @@ function PaiementPageContent() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [confirmedDownloads, setConfirmedDownloads] = useState<
+    PurchasedDownloadItem[]
+  >([]);
   const [quoteRef, setQuoteRef] = useState<string | null>(null);
   const [popup, setPopup] = useState<PaymentPopupState>({
     open: false,
@@ -432,6 +481,59 @@ function PaiementPageContent() {
         ? { paypalOrderId: transactionId }
         : { stripePaymentIntentId: transactionId };
 
+    // Collecter immédiatement tous les fichiers numériques téléchargeables (y compris pour les clients non connectés)
+    const downloadsList: PurchasedDownloadItem[] = [];
+    if (!isParticulier) {
+      for (const item of summaryItems) {
+        const catalogProduct = catalogItems.find(
+          (c) =>
+            c.id === item.id ||
+            c.title.trim().toLowerCase() === item.title.trim().toLowerCase()
+        );
+        const url = catalogProduct?.downloadUrl || "";
+        if (url && isSafeHref(url)) {
+          downloadsList.push({
+            title: item.title,
+            url,
+            fileName:
+              catalogProduct?.downloadFileName ||
+              `${item.title.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.pdf`,
+          });
+        }
+      }
+    }
+    if (upsellSelected) {
+      const upsellCatalog = catalogItems.find((c) => c.id === activeUpsell.id);
+      const upsellUrl = upsellCatalog?.downloadUrl || "";
+      if (upsellUrl && isSafeHref(upsellUrl)) {
+        downloadsList.push({
+          title: `${activeUpsell.title} ${activeUpsell.highlightGold || ""}`.trim(),
+          url: upsellUrl,
+          fileName: upsellCatalog?.downloadFileName || "ibook-joyu-science.pdf",
+        });
+      }
+    }
+
+    // Afficher immédiatement la popup de confirmation (sans attendre la latence de l'envoi d'e-mail)
+    setConfirmedDownloads(downloadsList);
+    setConfirmed(true);
+    setPopup({
+      open: true,
+      status: "success",
+      reference: refCode,
+      title: isParticulier
+        ? "Paiement et séance confirmés"
+        : "Paiement confirmé",
+      message: `Votre règlement de ${totalAmount
+        .toFixed(2)
+        .replace(".", ",")} € TTC via ${providerLabel} a bien été validé.${
+        resolvedRecipientEmail
+          ? ` Un e-mail de confirmation est envoyé à ${resolvedRecipientEmail}.`
+          : ""
+      }`,
+      downloads: downloadsList,
+    });
+
     if (isParticulier && draft && user) {
       const customerFullName = `${draft.firstName || ""} ${
         draft.lastName || ""
@@ -543,7 +645,7 @@ function PaiementPageContent() {
             title: draft.offerTitle,
           });
 
-        await sendPersonalizedEmails({
+        void sendPersonalizedEmails({
           kind: resolvedKind,
           recipient: {
             email: draft.email,
@@ -571,18 +673,6 @@ function PaiementPageContent() {
 
       sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       setDraft(null);
-      setConfirmed(true);
-      setPopup({
-        open: true,
-        status: "success",
-        reference: refCode,
-        title: "Paiement et séance confirmés",
-        message: `Votre règlement de ${totalAmount
-          .toFixed(2)
-          .replace(".", ",")} € TTC via ${providerLabel} a bien été validé. Vous recevrez un e-mail de confirmation à l’adresse ${
-          draft.email || resolvedRecipientEmail
-        }.`,
-      });
     } else {
       for (const item of summaryItems) {
         const itemTotal = Number((item.price * item.quantity).toFixed(2));
@@ -625,7 +715,7 @@ function PaiementPageContent() {
             title: item.title,
           });
 
-          await sendPersonalizedEmails({
+          void sendPersonalizedEmails({
             kind: resolvedKind,
             recipient: {
               email: resolvedRecipientEmail,
@@ -643,17 +733,6 @@ function PaiementPageContent() {
           );
         }
       }
-
-      setConfirmed(true);
-      setPopup({
-        open: true,
-        status: "success",
-        reference: refCode,
-        title: "Paiement confirmé",
-        message: `Votre règlement de ${totalAmount
-          .toFixed(2)
-          .replace(".", ",")} € TTC via ${providerLabel} a bien été validé. Vous recevrez un e-mail de confirmation à l’adresse ${resolvedRecipientEmail}.`,
-      });
     }
 
     if (upsellSelected) {
@@ -1090,6 +1169,25 @@ function PaiementPageContent() {
           <p className="text-[15px] text-[#33403b] leading-relaxed">
             {popup.message}
           </p>
+
+          {isSuccess && popup.downloads && popup.downloads.length > 0 && (
+            <div className="bg-[#faf8f3] border border-[#dcd5c5] rounded-2xl p-4 space-y-2.5">
+              <span className="block text-xs font-bold uppercase tracking-wider text-[#96763f]">
+                Téléchargement immédiat
+              </span>
+              {popup.downloads.map((dl, idx) => (
+                <button
+                  key={`${dl.title}-${idx}`}
+                  type="button"
+                  onClick={() => triggerDirectDownload(dl.url, dl.fileName)}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-3 rounded-full transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#ead9b5] shrink-0" />
+                  <span className="truncate">Télécharger : {dl.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap justify-end gap-2.5 pt-2">
             {isSuccess && user && (
@@ -1734,15 +1832,40 @@ function PaiementPageContent() {
                   )}
 
                   {confirmed && (
-                    <div className="mt-5 p-5 rounded-2xl bg-[#faf8f3] border-l-3 border-l-[#124837] text-[15px] text-[#33403b]">
-                      <strong className="block text-[#124837] mb-1">
-                        Votre commande est confirmée
-                      </strong>
-                      Un récapitulatif vient d’être envoyé à{" "}
-                      <strong>
-                        {recipientEmail || "votre adresse e-mail"}
-                      </strong>
-                      .
+                    <div className="mt-5 p-5 rounded-2xl bg-[#faf8f3] border-l-3 border-l-[#124837] text-[15px] text-[#33403b] space-y-3">
+                      <div>
+                        <strong className="block text-[#124837] mb-1">
+                          Votre commande est confirmée
+                        </strong>
+                        Un récapitulatif vient d’être envoyé à{" "}
+                        <strong>
+                          {recipientEmail || "votre adresse e-mail"}
+                        </strong>
+                        .
+                      </div>
+
+                      {confirmedDownloads.length > 0 && (
+                        <div className="pt-2 space-y-2">
+                          <span className="block text-xs font-bold uppercase tracking-wider text-[#96763f]">
+                            Téléchargez votre produit immédiatement :
+                          </span>
+                          <div className="flex flex-col gap-2">
+                            {confirmedDownloads.map((dl, idx) => (
+                              <button
+                                key={`banner-dl-${idx}`}
+                                type="button"
+                                onClick={() =>
+                                  triggerDirectDownload(dl.url, dl.fileName)
+                                }
+                                className="inline-flex items-center justify-center gap-2 bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-3 rounded-full transition-colors cursor-pointer"
+                              >
+                                <Download className="w-4 h-4 text-[#ead9b5] shrink-0" />
+                                <span>Télécharger : {dl.title}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
