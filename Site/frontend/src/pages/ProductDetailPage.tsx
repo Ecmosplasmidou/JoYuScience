@@ -528,40 +528,44 @@ export function ProductDetailPage() {
               </div>
 
               {/* TARIF & ACTION CLAIRE */}
-              <div className="pt-6 border-t border-[#efeae0] flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-                <div>
-                  <span className="block text-xs font-semibold uppercase tracking-wider text-[#5b6963] mb-0.5">
-                    {isB2B ? "Base tarifaire indicative" : "Tarif"}
-                  </span>
-                  <div className="flex items-baseline gap-2.5">
-                    <span
-                      className={`font-heading text-3xl sm:text-4xl font-semibold ${
-                        isB2B ? "text-[#463256]" : "text-[#124837]"
-                      }`}
-                    >
-                      {item.price}
+              <div className="pt-6 border-t border-[#efeae0] flex flex-col gap-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-[#5b6963] mb-0.5">
+                      {isB2B ? "Base tarifaire indicative" : "Tarif"}
                     </span>
-                    {item.priceNote && (
-                      <span className="text-sm text-[#5b6963]">
-                        {item.priceNote}
+                    <div className="flex items-baseline gap-2.5 flex-wrap">
+                      <span
+                        className={`font-heading text-2xl sm:text-[28px] font-semibold whitespace-nowrap ${
+                          isB2B ? "text-[#463256]" : "text-[#124837]"
+                        }`}
+                      >
+                        {item.price}
                       </span>
-                    )}
+                      {item.priceNote && (
+                        <span className="text-sm text-[#5b6963]">
+                          {item.priceNote}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {isB2B ? (
-                  <Link
-                    to={quoteDestination}
-                    className="inline-flex items-center justify-center bg-[#463256] hover:bg-[#332340] text-white font-semibold text-base px-8 py-4 rounded-full shadow-sm transition-colors shrink-0"
-                  >
-                    Demander un devis &rarr;
-                  </Link>
+                  <div className="flex">
+                    <Link
+                      to={quoteDestination}
+                      className="w-full sm:w-auto inline-flex items-center justify-center bg-[#463256] hover:bg-[#332340] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full shadow-sm transition-colors whitespace-nowrap"
+                    >
+                      Demander un devis &rarr;
+                    </Link>
+                  </div>
                 ) : standalone ? (
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button
                       type="button"
                       onClick={handleAddToCart}
-                      className={`inline-flex items-center justify-center gap-2 font-semibold text-[15px] px-5.5 py-3.5 rounded-full border transition-colors cursor-pointer ${
+                      className={`w-full inline-flex items-center justify-center gap-2 font-semibold text-sm sm:text-[15px] px-5 py-3.5 rounded-full border transition-colors cursor-pointer whitespace-nowrap ${
                         justAdded
                           ? "bg-[#f5f1e8] text-[#124837] border-[#124837]"
                           : "bg-white hover:bg-[#faf8f3] text-[#124837] border-[#dcd5c5]"
@@ -569,28 +573,30 @@ export function ProductDetailPage() {
                     >
                       {justAdded ? (
                         <>
-                          <Check className="w-4 h-4" />
-                          Ajouté au panier
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span>Ajouté au panier</span>
                         </>
                       ) : (
-                        "Ajouter au panier"
+                        <span>Ajouter au panier</span>
                       )}
                     </button>
 
                     <Link
                       to={`/paiement?offer=${encodeURIComponent(item.title)}`}
-                      className="inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full transition-colors"
+                      className="w-full inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm sm:text-[15px] px-5 py-3.5 rounded-full transition-colors whitespace-nowrap"
                     >
                       Acheter maintenant &rarr;
                     </Link>
                   </div>
                 ) : (
-                  <Link
-                    to={bookingDestination}
-                    className="inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-base px-8 py-4 rounded-full shadow-sm transition-colors shrink-0"
-                  >
-                    Choisir mon créneau &amp; réserver &rarr;
-                  </Link>
+                  <div className="flex">
+                    <Link
+                      to={bookingDestination}
+                      className="w-full sm:w-auto inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full shadow-sm transition-colors whitespace-nowrap"
+                    >
+                      Choisir mon créneau &amp; réserver &rarr;
+                    </Link>
+                  </div>
                 )}
               </div>
             </div>
