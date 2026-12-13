@@ -340,11 +340,17 @@ export function ProductDetailPage() {
     isEntrepriseCatalogItem(item, profile?.role) &&
     item.universe !== "particuliers";
   const standalone = isStandaloneProduct(item);
+  const isBreathwork =
+    item.sectionNumber === "05" ||
+    item.id.toLowerCase().includes("breathwork") ||
+    item.title.toLowerCase().includes("breathwork");
   const serviceRule = resolveServiceRuleForOffer(item, settings);
   const info = buildPedagogicalDetails(item);
 
   const clientDurationDisplay = standalone
     ? "Lecture libre • Accès immédiat"
+    : isBreathwork
+    ? "1 h 30"
     : isB2B
     ? item.duration
       ? `${item.duration.replace("*", "")} (modulable sur mesure)`
@@ -441,12 +447,12 @@ export function ProductDetailPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-[430px_1fr] items-stretch">
-            <div className="relative min-h-[260px] sm:min-h-[360px] bg-[#f5f1e8]">
+          <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] items-stretch">
+            <div className="relative h-[240px] sm:h-[300px] lg:h-auto lg:max-h-[420px] bg-[#f5f1e8] overflow-hidden">
               <img
                 src={item.image}
                 alt={item.title}
-                className="absolute inset-0 w-full h-full object-cover object-center"
+                className="w-full h-full object-cover object-center"
               />
             </div>
 
@@ -484,6 +490,12 @@ export function ProductDetailPage() {
                 >
                   {renderTitleWithGold(item.title, item.highlightGold)}
                 </h1>
+
+                {isBreathwork && (
+                  <p className="text-sm font-semibold tracking-[0.12em] uppercase text-[#96763f]">
+                    Respiration · Libération · Reconnexion
+                  </p>
+                )}
 
                 <p className="text-base sm:text-[17px] text-[#33403b] leading-relaxed">
                   {item.description}
@@ -584,6 +596,133 @@ export function ProductDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* FORMULES & PACKAGES SPÉCIFIQUES — JOYU BREATHWORK & FORCE VITALE */}
+        {isBreathwork && (
+          <div className="mt-10 bg-[#faf8f3] border border-[#dcd5c5] rounded-[26px] p-6 sm:p-9 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-[#e4ded0]">
+              <div>
+                <span className="block text-xs font-semibold uppercase tracking-[0.16em] text-[#96763f] mb-1">
+                  JoYu Breathwork &amp; Force Vitale • Durée 1 h 30
+                </span>
+                <h2 className="font-heading text-2xl sm:text-[1.75rem] font-medium text-[#124837]">
+                  Les formules proposées
+                </h2>
+              </div>
+              <span className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white border border-[#dcd5c5] text-[#33403b] self-start sm:self-auto">
+                Respiration · Libération · Reconnexion
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Séances à l'unité */}
+              <div className="bg-white border border-[#e4ded0] rounded-[22px] p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-heading text-xl font-medium text-[#124837]">
+                    Séances (1 h 30)
+                  </h3>
+                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#124837] text-white">
+                    Disponible à la réservation
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#faf8f3] border border-[#e4ded0]">
+                    <div>
+                      <span className="block font-semibold text-[#18221e]">
+                        Séance individuelle
+                      </span>
+                      <span className="block text-xs text-[#5b6963]">
+                        Accompagnement personnalisé • 1 h 30
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block font-heading text-2xl font-semibold text-[#124837]">
+                        125 €
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#faf8f3] border border-[#e4ded0]">
+                    <div>
+                      <span className="block font-semibold text-[#18221e]">
+                        Séance collective
+                      </span>
+                      <span className="block text-xs text-[#5b6963]">
+                        Pratique en groupe • 1 h 30
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block font-heading text-2xl font-semibold text-[#124837]">
+                        53 €
+                      </span>
+                      <span className="block text-xs text-[#5b6963]">
+                        / personne
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Packages de 10 séances sur 2 mois */}
+              <div className="bg-white border border-[#e4ded0] rounded-[22px] p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="font-heading text-xl font-medium text-[#124837]">
+                    Packages de 10 séances sur 2 mois
+                  </h3>
+                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#f5ebd6] text-[#96763f] border border-[#dcd5c5]">
+                    Tarif préférentiel
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#faf8f3] border border-[#e4ded0]">
+                    <div>
+                      <span className="block font-semibold text-[#18221e]">
+                        Package individuel
+                      </span>
+                      <span className="block text-xs text-[#5b6963]">
+                        10 séances de 1 h 30 sur 2 mois
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block font-heading text-2xl font-semibold text-[#124837]">
+                        1 160 €
+                      </span>
+                      <span className="block text-xs text-[#5b6963] line-through">
+                        au lieu de 1 250 €
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#faf8f3] border border-[#e4ded0]">
+                    <div>
+                      <span className="block font-semibold text-[#18221e]">
+                        Package collectif
+                      </span>
+                      <span className="block text-xs text-[#5b6963]">
+                        10 séances de 1 h 30 sur 2 mois
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block font-heading text-2xl font-semibold text-[#124837]">
+                        485 €
+                      </span>
+                      <span className="block text-xs text-[#5b6963]">
+                        / pers.{" "}
+                        <span className="line-through">au lieu de 530 €</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#5b6963]">
+              Pour le moment, la réservation directe en ligne concerne les formules séance individuelle (125 €) et séance collective (53 € / personne).
+            </p>
+          </div>
+        )}
 
         {/* 3 BLOCS PÉDAGOGIQUES POUR BIEN COMPRENDRE L'OFFRE */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-10">

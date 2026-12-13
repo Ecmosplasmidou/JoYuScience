@@ -68,13 +68,23 @@ function isCollectiveOffer(
   tag: string,
   title: string
 ): boolean {
-  const haystack = `${categories.join(" ")} ${tag} ${title}`.toLowerCase();
+  const haystack = `${categories.join(" ")} ${tag} ${title}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  // Une séance explicitement individuelle n'autorise pas plusieurs participants
+  if (haystack.includes("individuel") && !haystack.includes("collecti")) {
+    return false;
+  }
+
   return (
     categories.includes("retraites") ||
     categories.includes("ateliers") ||
-    haystack.includes("collectif") ||
+    haystack.includes("collecti") ||
     haystack.includes("atelier") ||
-    haystack.includes("retraite")
+    haystack.includes("retraite") ||
+    haystack.includes("groupe")
   );
 }
 
@@ -308,6 +318,20 @@ export function ReservationPage() {
       )
   );
 
+  // Réinitialiser les participants supplémentaires si l'utilisateur bascule vers une séance individuelle
+  useEffect(() => {
+    if (!allowsExtraParticipants && extraParticipants.length > 0) {
+      setExtraParticipants([]);
+    }
+  }, [allowsExtraParticipants, extraParticipants.length]);
+
+  const totalParticipantsCount =
+    1 + (allowsExtraParticipants ? extraParticipants.length : 0);
+  const unitPrice = currentOffer ? parsePriceNumber(currentOffer.price) : 0;
+  const totalBookingAmount = Number(
+    (unitPrice * totalParticipantsCount).toFixed(2)
+  );
+
   const failValidation = (message: string) => {
     setFormError(message);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -485,8 +509,12 @@ export function ReservationPage() {
       return;
     }
 
+    const activeExtraParticipants = allowsExtraParticipants
+      ? extraParticipants
+      : [];
+
     const extraError = validateParticipantsList(
-      extraParticipants,
+      activeExtraParticipants,
       [email.trim().toLowerCase()],
       [`${firstName.trim().toLowerCase()} ${lastName.trim().toLowerCase()}`]
     );
@@ -496,6 +524,7 @@ export function ReservationPage() {
     }
 
     const numericPrice = parsePriceNumber(currentOffer.price);
+    const participantsCount = 1 + activeExtraParticipants.length;
     const blockedTotalMin =
       serviceRule.prepBeforeMinutes +
       serviceRule.clientDurationMinutes +
@@ -515,6 +544,7 @@ export function ReservationPage() {
       offerTag: currentOffer.tag,
       notificationKind,
       price: numericPrice,
+      participantsCount,
       slotLabel,
       slotIso,
       dateKey: selectedDateKey,
@@ -531,7 +561,7 @@ export function ReservationPage() {
       lastName: lastName.trim(),
       email: email.trim(),
       phone: phone.trim(),
-      participants: extraParticipants.map((p) => ({
+      participants: activeExtraParticipants.map((p) => ({
         firstName: p.firstName.trim(),
         lastName: p.lastName.trim(),
         email: p.email.trim(),
@@ -1191,10 +1221,34 @@ export function ReservationPage() {
                   )}
                 </div>
 
-                <div className="flex justify-end pt-3 border-t border-[#efeae0]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-5 border-t border-[#efeae0]">
+                  <div className="space-y-0.5">
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-[#5b6963]">
+                      {totalParticipantsCount > 1
+                        ? `Total pour ${totalParticipantsCount} participants (${currentOffer?.price} × ${totalParticipantsCount})`
+                        : "Total de la réservation"}
+                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-heading text-2xl sm:text-3xl font-semibold text-[#124837]">
+                        {totalBookingAmount.toLocaleString("fr-FR", {
+                          minimumFractionDigits:
+                            totalBookingAmount % 1 === 0 ? 0 : 2,
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        €
+                      </span>
+                      <span className="text-xs text-[#5b6963]">
+                        TTC
+                        {totalParticipantsCount > 1
+                          ? " • Confirmation envoyée à chaque participant"
+                          : ""}
+                      </span>
+                    </div>
+                  </div>
+
                   <button
                     type="submit"
-                    className="w-full sm:w-auto inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-base px-8 py-4 rounded-full transition-colors cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-base px-8 py-4 rounded-full transition-colors cursor-pointer shrink-0"
                   >
                     Continuer vers le règlement &rarr;
                   </button>

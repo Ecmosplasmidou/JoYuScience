@@ -113,66 +113,63 @@ export function DigitalGuidesShowcase({
       aria-label="Éditions Numériques et iBooks Joy Food"
       className="group/cat bg-[#faf8f3] border border-[#dcd5c5] rounded-[28px] overflow-hidden shadow-[0_10px_36px_rgba(24,34,30,0.05)]"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-        {/* Colonne Visuel Unique de la catégorie iBooks */}
-        <div
-          className={`lg:col-span-5 relative min-h-[250px] sm:min-h-[290px] ${
-            compact ? "lg:min-h-[300px]" : "lg:min-h-[420px]"
-          } overflow-hidden bg-[#124837]`}
-        >
+      {/* Bandeau horizontal de catégorie : image nette 16:10 + présentation, zéro espace vide */}
+      <div className="grid grid-cols-1 md:grid-cols-[290px_1fr] lg:grid-cols-[340px_1fr] bg-[#124837] text-white">
+        <div className="relative h-[190px] md:h-auto md:min-h-[190px] max-h-[230px] w-full overflow-hidden bg-[#0e3a2c]">
           {categoryImage ? (
             <img
               src={categoryImage}
               alt="Éditions Numériques & iBooks Joy Food®"
-              className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover/cat:scale-[1.03]"
+              className="w-full h-full object-cover object-center transition-transform duration-700 group-hover/cat:scale-[1.03]"
             />
           ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-[#124837] via-[#0f3d2f] to-[#08241b]" />
+            <div className="w-full h-full bg-gradient-to-br from-[#124837] via-[#0f3d2f] to-[#08241b]" />
           )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#124837]/55 via-transparent to-black/15" />
+          <span className="absolute top-3.5 left-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wider uppercase bg-[#0b2920]/80 backdrop-blur-md border border-white/20 text-[#ead9b5]">
+            <span>iBooks</span>
+          </span>
+        </div>
 
-          {/* Scrim éditorial */}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0b2920]/95 via-[#0b2920]/45 to-[#0b2920]/15" />
-
-          {/* Contenu superposé sur l'image de catégorie */}
-          <div className="relative h-full flex flex-col justify-between p-6 sm:p-8 text-white">
+        <div className={`${compact ? "p-5 sm:p-6" : "p-6 sm:p-7"} flex flex-col justify-between gap-3`}>
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase bg-white/15 backdrop-blur-md border border-white/20 text-[#ead9b5]">
-                <span className="font-heading text-sm">01</span>
-                <span>•</span>
-                <span>iBook • PDF</span>
+              <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#ead9b5]">
+                Achat immédiat • Téléchargement libre
               </span>
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-[#96763f]/90 text-white backdrop-blur-xs">
+              <span className="inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#96763f]/95 text-white">
                 Sans compte client
               </span>
             </div>
+            <h2 className="font-heading text-2xl sm:text-[26px] font-medium leading-tight text-white">
+              Éditions Numériques &amp; iBooks{" "}
+              <span className="text-[#ead9b5]">Joy Food®</span>
+            </h2>
+            <p className="text-sm text-white/85 leading-relaxed max-w-[680px]">
+              Des guides pratiques numériques accessibles immédiatement sur
+              tous vos écrans pour nourrir votre vitalité au quotidien.
+            </p>
+          </div>
 
-            <div className={`${compact ? "pt-12 lg:pt-14" : "pt-16 lg:pt-20"} space-y-2.5`}>
-              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-[#ead9b5]">
-                Achat immédiat • Téléchargement libre
-              </span>
-              <h2 className="font-heading text-2xl sm:text-3xl font-medium leading-tight text-white">
-                Éditions Numériques &amp; iBooks{" "}
-                <span className="text-[#ead9b5]">Joy Food®</span>
-              </h2>
-              <p className="text-sm sm:text-[15px] text-white/85 leading-relaxed">
-                Des guides pratiques numériques accessibles immédiatement sur
-                tous vos écrans pour nourrir votre vitalité au quotidien.
-              </p>
-              <div className="pt-2 flex items-center gap-2 text-xs font-medium text-[#ead9b5]/95">
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>
-                  {items.length}{" "}
-                  {items.length > 1
-                    ? "ouvrages disponibles"
-                    : "ouvrage disponible"}
-                </span>
-              </div>
-            </div>
+          <div className="flex items-center gap-2 text-xs font-medium text-[#ead9b5]/95 pt-1">
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>
+              {items.length}{" "}
+              {items.length > 1
+                ? "ouvrages disponibles"
+                : "ouvrage disponible"}
+            </span>
           </div>
         </div>
+      </div>
 
-        {/* Colonne Offres Épurées */}
-        <div className="lg:col-span-7 p-5 sm:p-7 lg:p-8 flex flex-col justify-center gap-4">
+      {/* Grille équilibrée des offres */}
+      <div className="p-5 sm:p-7">
+        <div
+          className={`grid grid-cols-1 ${
+            items.length > 1 ? "lg:grid-cols-2" : ""
+          } gap-4 items-stretch`}
+        >
           {items.map((item, idx) => {
             const isHighlighted = selectedProductId === item.id;
             const justAdded = justAddedId === item.id;
@@ -185,7 +182,7 @@ export function DigitalGuidesShowcase({
               <article
                 key={item.id}
                 id={`product-${item.id}`}
-                className={`group/guide scroll-mt-[168px] relative bg-white rounded-[20px] p-5 sm:p-6 border transition-all ${
+                className={`group/guide scroll-mt-[168px] relative bg-white rounded-[20px] p-5 sm:p-6 border transition-all flex flex-col justify-between ${
                   isHighlighted
                     ? "border-2 border-[#96763f] ring-4 ring-[#96763f]/15 shadow-md"
                     : "border-[#e4ded0] hover:border-[#bfa36f] hover:shadow-[0_8px_24px_rgba(24,34,30,0.06)]"
@@ -194,19 +191,19 @@ export function DigitalGuidesShowcase({
                 <div
                   className={
                     hasDistinctImage
-                      ? "flex flex-col sm:flex-row gap-5 items-stretch"
-                      : "flex flex-col gap-3.5"
+                      ? "flex flex-col sm:flex-row gap-5 items-start h-full"
+                      : "flex flex-col justify-between gap-3.5 h-full"
                   }
                 >
                   {hasDistinctImage && (
                     <Link
                       to={getProductDetailUrl(item)}
-                      className="relative sm:w-[145px] md:w-[160px] shrink-0 h-[200px] sm:h-auto sm:min-h-[185px] rounded-[14px] overflow-hidden bg-[#f5f1e8] border border-[#e4ded0] block"
+                      className="relative w-full sm:w-[126px] shrink-0 h-[170px] rounded-[14px] overflow-hidden bg-[#f5f1e8] border border-[#e4ded0] block"
                     >
                       <img
                         src={itemImg}
                         alt={item.title}
-                        className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover/guide:scale-105"
+                        className="w-full h-full object-cover object-center transition-transform duration-500 group-hover/guide:scale-105"
                       />
                     </Link>
                   )}
@@ -336,18 +333,18 @@ export function CategoryShowcaseSection({
           : "bg-white border-[#e4ded0]"
       }`}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-        {/* Colonne Visuel Unique de la Catégorie */}
+      {/* Bandeau horizontal de catégorie : image nette 16:10 + en-tête, zéro espace vide */}
+      <div
+        className={`grid grid-cols-1 ${
+          visualRight
+            ? "md:grid-cols-[1fr_290px] lg:grid-cols-[1fr_340px]"
+            : "md:grid-cols-[290px_1fr] lg:grid-cols-[340px_1fr]"
+        } text-white ${isPlumSection ? "bg-[#332340]" : "bg-[#124837]"}`}
+      >
         <div
-          className={`lg:col-span-5 relative min-h-[240px] sm:min-h-[280px] ${
-            compact
-              ? "lg:min-h-[280px]"
-              : isSingleOffer
-              ? "lg:min-h-[340px]"
-              : "lg:min-h-[420px]"
-          } overflow-hidden ${
-            isPlumSection ? "bg-[#332340]" : "bg-[#124837]"
-          } ${visualRight ? "lg:order-2" : "lg:order-1"}`}
+          className={`relative h-[190px] md:h-auto md:min-h-[190px] max-h-[230px] w-full overflow-hidden ${
+            isPlumSection ? "bg-[#241630]" : "bg-[#0e3a2c]"
+          } ${visualRight ? "md:order-2" : "md:order-1"}`}
         >
           {categoryImage ? (
             <img
@@ -357,11 +354,11 @@ export function CategoryShowcaseSection({
                   ? `${section.highlightGold} & Détox`
                   : section.title
               }
-              className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover/cat:scale-[1.03]"
+              className="w-full h-full object-cover object-center transition-transform duration-700 group-hover/cat:scale-[1.03]"
             />
           ) : (
             <div
-              className={`absolute inset-0 ${
+              className={`w-full h-full ${
                 isPlumSection
                   ? "bg-gradient-to-br from-[#463256] via-[#352442] to-[#22162b]"
                   : "bg-gradient-to-br from-[#124837] via-[#0e3a2c] to-[#08241b]"
@@ -369,32 +366,45 @@ export function CategoryShowcaseSection({
             />
           )}
 
-          {/* Scrim éditorial lisible et chaleureux */}
           <div
             className={`absolute inset-0 ${
               isPlumSection
-                ? "bg-gradient-to-t from-[#241630]/95 via-[#241630]/50 to-[#241630]/15"
-                : "bg-gradient-to-t from-[#0b2920]/95 via-[#0b2920]/45 to-[#0b2920]/15"
+                ? "bg-gradient-to-t from-[#332340]/55 via-transparent to-black/15"
+                : "bg-gradient-to-t from-[#124837]/55 via-transparent to-black/15"
             }`}
           />
 
-          <div className="relative h-full flex flex-col justify-between p-6 sm:p-8 text-white">
-            {/* Badges haut */}
+          <span className="absolute top-3.5 left-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wider uppercase bg-black/50 backdrop-blur-md border border-white/20 text-[#ead9b5]">
+            <span>
+              {section.items.length}{" "}
+              {section.items.length > 1 ? "formules" : "formule"}
+            </span>
+          </span>
+        </div>
+
+        {/* Titre et présentation de la catégorie */}
+        <div
+          className={`${compact ? "p-5 sm:p-6" : "p-6 sm:p-7"} flex flex-col justify-between gap-3 ${
+            visualRight ? "md:order-1" : "md:order-2"
+          }`}
+        >
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase bg-white/15 backdrop-blur-md border border-white/20 text-[#ead9b5]">
-                <span className="font-heading text-sm">{section.number}</span>
-                <span>•</span>
-                <span>
-                  {section.items.length}{" "}
-                  {section.items.length > 1 ? "formules" : "formule"}
+              {section.eyebrow ? (
+                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#ead9b5]">
+                  {section.eyebrow}
                 </span>
-              </span>
+              ) : (
+                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#ead9b5]">
+                  Univers {section.number}
+                </span>
+              )}
 
               <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold backdrop-blur-md border border-white/20 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-white/20 ${
                   isPlumSection
-                    ? "bg-[#463256]/80 text-white"
-                    : "bg-[#124837]/75 text-white"
+                    ? "bg-[#463256] text-white"
+                    : "bg-[#0e3a2c] text-white"
                 }`}
               >
                 {isPlumSection && <Building2 className="w-3 h-3" />}
@@ -402,57 +412,48 @@ export function CategoryShowcaseSection({
               </span>
             </div>
 
-            {/* Titre et présentation de la catégorie */}
-            <div className={`${compact ? "pt-12 lg:pt-14" : "pt-16 lg:pt-20"} space-y-2.5`}>
-              {section.eyebrow && (
-                <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-[#ead9b5]">
-                  {section.eyebrow}
-                </span>
+            <h2 className="font-heading text-2xl sm:text-[26px] font-medium leading-tight text-white">
+              {section.highlightGold && !section.title ? (
+                <>
+                  <span className="text-[#ead9b5]">{section.highlightGold}</span>{" "}
+                  &amp; Détox
+                </>
+              ) : (
+                renderTitleWithGold(
+                  section.title,
+                  section.highlightGold,
+                  "text-[#ead9b5]"
+                )
               )}
+            </h2>
 
-              <h2 className="font-heading text-2xl sm:text-3xl font-medium leading-tight text-white">
-                {section.highlightGold && !section.title ? (
-                  <>
-                    <span className="text-[#ead9b5]">
-                      {section.highlightGold}
-                    </span>{" "}
-                    &amp; Détox
-                  </>
-                ) : (
-                  renderTitleWithGold(
-                    section.title,
-                    section.highlightGold,
-                    "text-[#ead9b5]"
-                  )
-                )}
-              </h2>
-
-              {section.subtitle && (
-                <p className="text-sm sm:text-[15px] text-white/85 leading-relaxed">
-                  {section.subtitle}
-                </p>
-              )}
-
-              {isPlumSection && (
-                <div className="pt-3">
-                  <Link
-                    to="/demande-devis"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white text-white hover:text-[#463256] border border-white/30 text-xs sm:text-sm font-semibold backdrop-blur-md transition-colors"
-                  >
-                    Demander un devis sur mesure
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              )}
-            </div>
+            {section.subtitle && (
+              <p className="text-sm text-white/85 leading-relaxed max-w-[680px]">
+                {section.subtitle}
+              </p>
+            )}
           </div>
-        </div>
 
-        {/* Colonne Liste des Offres de la Catégorie */}
+          {isPlumSection && (
+            <div className="pt-1">
+              <Link
+                to="/demande-devis"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white text-white hover:text-[#463256] border border-white/30 text-xs font-semibold transition-colors"
+              >
+                Demander un devis sur mesure
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Grille équilibrée des offres de la catégorie */}
+      <div className="p-5 sm:p-7">
         <div
-          className={`lg:col-span-7 p-5 sm:p-7 lg:p-8 flex flex-col justify-center ${
-            isSingleOffer ? "gap-0" : "gap-3.5"
-          } ${visualRight ? "lg:order-1" : "lg:order-2"}`}
+          className={`grid grid-cols-1 ${
+            isSingleOffer ? "" : "lg:grid-cols-2"
+          } gap-4 items-stretch`}
         >
           {section.items.map((item) => {
             const itemImg = item.image?.trim() ?? "";
@@ -529,19 +530,19 @@ export function OfferRowCard({
       <div
         className={
           hasDistinctImage
-            ? "flex flex-col sm:flex-row gap-5 items-stretch"
+            ? "flex flex-col sm:flex-row gap-5 items-start"
             : "flex flex-col gap-3"
         }
       >
         {hasDistinctImage && itemImg && (
           <Link
             to={getProductDetailUrl(item)}
-            className="relative sm:w-[140px] shrink-0 h-[180px] sm:h-auto sm:min-h-[160px] rounded-[14px] overflow-hidden bg-[#f5f1e8] border border-[#e4ded0] block"
+            className="relative w-full sm:w-[132px] shrink-0 h-[165px] rounded-[14px] overflow-hidden bg-[#f5f1e8] border border-[#e4ded0] block"
           >
             <img
               src={itemImg}
               alt={item.title}
-              className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover/offer:scale-105"
+              className="w-full h-full object-cover object-center transition-transform duration-500 group-hover/offer:scale-105"
             />
           </Link>
         )}

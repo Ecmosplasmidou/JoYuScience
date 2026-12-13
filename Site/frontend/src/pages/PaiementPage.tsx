@@ -78,6 +78,7 @@ interface CheckoutDraft {
   offerTag?: string;
   notificationKind?: NotificationKind;
   price: number;
+  participantsCount?: number;
   slotLabel: string;
   slotIso: string;
   dateKey?: string;
@@ -172,8 +173,26 @@ function PaiementPageContent() {
     }
   });
 
-  // Quantité pour l'élément issu du draft (réservation) ou d'un lien direct ?offer=...
-  const [draftQty, setDraftQty] = useState(1);
+  // Quantité initialisée automatiquement selon le nombre total de participants (titulaire + accompagnants)
+  const [draftQty, setDraftQty] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return 1;
+      const parsed = JSON.parse(raw) as CheckoutDraft;
+      if (parsed.mode === "particulier") {
+        return Math.max(
+          1,
+          parsed.participantsCount ?? 1 + (parsed.participants?.length || 0)
+        );
+      }
+      return Math.max(
+        1,
+        parsed.participantsCount ?? (parsed.participants?.length || 1)
+      );
+    } catch {
+      return 1;
+    }
+  });
   const [directOfferQty, setDirectOfferQty] = useState(1);
   const [directOfferRemoved, setDirectOfferRemoved] = useState(false);
 
@@ -593,6 +612,7 @@ function PaiementPageContent() {
             offerTitle: draft?.offerTitle || summaryItems[0]?.title || "Commande",
             slotLabel: draft?.slotLabel || "",
             bookingType: isParticulier ? "particulier" : "boutique",
+            participantsCount: String(draftQty),
           },
         });
 
@@ -641,6 +661,7 @@ function PaiementPageContent() {
             customerEmail: draft.email,
             customerPhone: draft.phone,
             participants: draft.participants || [],
+            participantsCount: draftQty,
             offerId: draft.offerId,
             offerTitle: draft.offerTitle,
             dateISO: draft.slotIso,
@@ -682,6 +703,8 @@ function PaiementPageContent() {
             productId: draft.offerId,
             productTitle: `${draft.offerTitle} (${draft.slotLabel})`,
             quantity: draftQty,
+            participantsCount: draftQty,
+            participants: draft.participants || [],
             amount: totalAmount,
             paymentMethod: "stripe",
           };
@@ -751,6 +774,7 @@ function PaiementPageContent() {
               slotLabel: draft.slotLabel,
               dateKey: draft.dateKey,
               quantity: draftQty,
+              participantsCount: draftQty,
               amountLabel: `${baseAmount.toFixed(2).replace(".", ",")} € TTC`,
               accessUrl: `${window.location.origin}/mon-espace`,
             }).catch((err) =>
