@@ -69,8 +69,19 @@ interface PayPalButtonsBoxProps {
 let paypalSdkLoadPromise: Promise<void> | null = null;
 let loadedClientId: string | null = null;
 
-function loadPayPalSdk(clientId: string): Promise<void> {
-  if (window.paypal && loadedClientId === clientId) {
+function sanitizeClientId(raw: string): string {
+  return raw.trim().replace(/^["']+|["']+$/g, "").trim();
+}
+
+function loadPayPalSdk(rawClientId: string): Promise<void> {
+  const clientId = sanitizeClientId(rawClientId);
+  if (!clientId) {
+    return Promise.reject(
+      new Error("Clé publique PayPal (VITE_PAYPAL_CLIENT_ID) manquante.")
+    );
+  }
+
+  if (window.paypal?.Buttons && loadedClientId === clientId) {
     return Promise.resolve();
   }
   if (paypalSdkLoadPromise && loadedClientId === clientId) {
@@ -88,14 +99,16 @@ function loadPayPalSdk(clientId: string): Promise<void> {
 
     const script = document.createElement("script");
     script.dataset.paypalSdk = "true";
+    // Paramètres universels compatibles Sandbox & Live (toutes régions, y compris DOM-TOM)
     script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
       clientId
-    )}&currency=EUR&intent=capture&locale=fr_FR&enable-funding=paylater&disable-funding=card`;
+    )}&currency=EUR&intent=capture&locale=fr_FR&components=buttons`;
     script.async = true;
     script.onload = () => {
-      if (window.paypal) {
+      if (window.paypal?.Buttons) {
         resolve();
       } else {
+        paypalSdkLoadPromise = null;
         reject(new Error("Le SDK PayPal n’a pas pu s’initialiser."));
       }
     };
@@ -103,7 +116,7 @@ function loadPayPalSdk(clientId: string): Promise<void> {
       paypalSdkLoadPromise = null;
       reject(
         new Error(
-          "Impossible de charger PayPal (vérifiez votre connexion ou un éventuel bloqueur de scripts)."
+          "Impossible de charger PayPal (vérifiez votre clé publique VITE_PAYPAL_CLIENT_ID ou un éventuel bloqueur de scripts)."
         )
       );
     };
@@ -126,11 +139,13 @@ export function PayPalButtonsBox({
   const containerRef = useRef<HTMLDivElement>(null);
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkError, setSdkError] = useState<string | null>(null);
+  const cleanClientId = sanitizeClientId(clientId);
 
-  // Refs pour éviter de recréer les boutons PayPal à chaque frappe d'e-mail ou changement d'upsell
+  // Refs pour éviter de recréer/détruire les boutons PayPal lors des changements d'état
   const latestPropsRef = useRef({
     amount,
     description,
+    disabled,
     validateBeforeCreate,
     onProcessingChange,
     onSuccess,
@@ -139,6 +154,7 @@ export function PayPalButtonsBox({
   latestPropsRef.current = {
     amount,
     description,
+    disabled,
     validateBeforeCreate,
     onProcessingChange,
     onSuccess,
@@ -146,7 +162,7 @@ export function PayPalButtonsBox({
   };
 
   useEffect(() => {
-    if (!clientId) {
+    if (!cleanClientId) {
       setSdkError("Clé publique PayPal (VITE_PAYPAL_CLIENT_ID) manquante.");
       return;
     }
@@ -154,7 +170,7 @@ export function PayPalButtonsBox({
     let cancelled = false;
     setSdkError(null);
 
-    loadPayPalSdk(clientId)
+    loadPayPalSdk(cleanClientId)
       .then(() => {
         if (!cancelled) setSdkReady(true);
       })
@@ -171,14 +187,15 @@ export function PayPalButtonsBox({
     return () => {
       cancelled = true;
     };
-  }, [clientId]);
+  }, [cleanClientId]);
 
   useEffect(() => {
-    if (!sdkReady || !containerRef.current || !window.paypal || disabled) return;
+    if (!sdkReady || !containerRef.current || !window.paypal?.Buttons) return;
 
+    let cancelled = false;
+    let usedServerOrder = false;
     const container = containerRef.current;
     container.innerHTML = "";
-    let usedServerOrder = false;
 
     const buttons = window.paypal.Buttons({
       style: {
@@ -192,9 +209,16 @@ export function PayPalButtonsBox({
         const {
           amount: currentAmount,
           description: currentDesc,
+          disabled: isDisabled,
           validateBeforeCreate: validate,
           onError: reportError,
         } = latestPropsRef.current;
+
+        if (isDisabled || currentAmount <= 0) {
+          const msg = "Le montant de la commande est invalide.";
+          reportError(msg);
+          throw new Error(msg);
+        }
 
         const validationError = validate();
         if (validationError) {
@@ -225,7 +249,7 @@ export function PayPalButtonsBox({
           );
         }
 
-        // 2. Repli officiel via le SDK PayPal (utile en test local ou avant redéploiement Render)
+        // 2. Repli officiel via le SDK PayPal (test local ou avant redéploiement Render)
         usedServerOrder = false;
         return actions.order.create({
           intent: "CAPTURE",
@@ -308,26 +332,36 @@ export function PayPalButtonsBox({
       },
     });
 
-    if (buttons.isEligible()) {
-      buttons.render(container).catch((err) => {
-        console.error("[PayPalButtonsBox] Erreur de rendu:", err);
-      });
+    if (!buttons.isEligible()) {
+      setSdkError(
+        "Le bouton PayPal n’est pas éligible pour cette session. Vous pouvez régler par Carte Bancaire (Stripe)."
+      );
+      return;
     }
 
+    buttons.render(container).catch((err) => {
+      if (cancelled) return;
+      console.error("[PayPalButtonsBox] Erreur de rendu:", err);
+      setSdkError(
+        "Impossible d’afficher les boutons PayPal sur ce navigateur. Essayez de désactiver votre bloqueur de publicité ou utilisez Stripe."
+      );
+    });
+
     return () => {
+      cancelled = true;
       try {
         buttons.close?.();
       } catch {
         // Ignore cleanup errors
       }
     };
-  }, [sdkReady, disabled]);
+  }, [sdkReady, cleanClientId]);
 
   return (
     <div className="bg-[#f4f7fc] border border-[#c8d8f0] rounded-2xl p-5 mb-7 space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="font-bold text-[#003087] text-base">
-          PayPal — Paiement comptant ou en 4x sans frais
+          PayPal — Paiement comptant ou en 4x
         </span>
         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-[#c8d8f0] text-[#003087]">
           Sécurisé • {amount.toFixed(2).replace(".", ",")} € TTC
@@ -345,7 +379,9 @@ export function PayPalButtonsBox({
       ) : (
         <div
           ref={containerRef}
-          className={disabled ? "opacity-50 pointer-events-none" : ""}
+          className={`min-h-[52px] ${
+            disabled ? "opacity-50 pointer-events-none" : ""
+          }`}
         />
       )}
 
