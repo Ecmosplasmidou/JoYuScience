@@ -6,16 +6,20 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  Search,
   ShoppingBag,
 } from "lucide-react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import {
+  getProductDetailUrl,
   useCatalogProducts,
   type EnrichedCatalogItem,
 } from "../lib/useCatalogProducts";
 import { isSafeHref } from "../lib/validation";
+
+type OrderPeriodFilter = "all" | "30d" | "3m" | "year";
 
 const PENDING_PAYMENTS_STORAGE_KEY = "joyu_pending_payments_v1";
 
@@ -49,6 +53,46 @@ function formatOrderDate(ts: unknown): string {
   } catch {
     return "";
   }
+}
+
+function formatOrderDateLong(ts: unknown): string {
+  const ms = toMillis(ts);
+  if (!ms) return "Date non renseignée";
+  try {
+    return new Intl.DateTimeFormat("fr-FR", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .format(new Date(ms))
+      .replace(" ", " ");
+  } catch {
+    return formatOrderDate(ts) || "Date non renseignée";
+  }
+}
+
+function formatMonthYearHeading(ts: unknown): string {
+  const ms = toMillis(ts);
+  if (!ms) return "Commandes antérieures";
+  try {
+    const raw = new Intl.DateTimeFormat("fr-FR", {
+      month: "long",
+      year: "numeric",
+    }).format(new Date(ms));
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  } catch {
+    return "Commandes";
+  }
+}
+
+function formatPaymentMethodLabel(method?: string): string {
+  if (!method) return "Payé";
+  const m = method.toLowerCase();
+  if (m === "paypal") return "Payé • PayPal";
+  if (m === "stripe") return "Payé • Carte Bancaire";
+  return "Payé";
 }
 
 function normalizeMatchText(raw: string): string {
@@ -177,6 +221,8 @@ export function MonEspacePage() {
     Array<Record<string, any>>
   >([]);
   const [quotes, setQuotes] = useState<Array<Record<string, any>>>([]);
+  const [orderPeriod, setOrderPeriod] = useState<OrderPeriodFilter>("all");
+  const [orderSearch, setOrderSearch] = useState("");
 
   const isEntreprise =
     profile?.role === "entreprise" ||
@@ -337,6 +383,99 @@ export function MonEspacePage() {
     [paidPurchases]
   );
 
+  // Regroupement façon Amazon "Vos commandes" : par référence de commande + tri décroissant par date + filtre période/recherche
+  const groupedOrdersByMonth = useMemo(() => {
+    const now = Date.now();
+    const currentYear = new Date().getFullYear();
+    const q = orderSearch.trim().toLowerCase();
+
+    const filtered = paidPurchases.filter((p) => {
+      const ms = toMillis(p.createdAt);
+      if (orderPeriod === "30d" && ms > 0 && now - ms > 30 * 86400 * 1000) {
+        return false;
+      }
+      if (orderPeriod === "3m" && ms > 0 && now - ms > 92 * 86400 * 1000) {
+        return false;
+      }
+      if (
+        orderPeriod === "year" &&
+        ms > 0 &&
+        new Date(ms).getFullYear() !== currentYear
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${p.productTitle || ""} ${p.reference || ""} ${
+          p.paymentMethod || ""
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    // Regrouper les articles d'une même commande (même référence) dans une seule carte commande
+    type OrderGroup = {
+      orderKey: string;
+      reference: string;
+      createdAt: unknown;
+      createdAtMs: number;
+      paymentMethod: string;
+      totalAmount: number;
+      items: typeof paidPurchases;
+    };
+
+    const orderMap = new Map<string, OrderGroup>();
+    for (const p of filtered) {
+      const ref = String(p.reference || "").trim();
+      const key = ref || `single-${p.id}`;
+      const ms = toMillis(p.createdAt);
+      const existing = orderMap.get(key);
+      if (existing) {
+        existing.items.push(p);
+        existing.totalAmount = Number(
+          (existing.totalAmount + Number(p.amount || 0)).toFixed(2)
+        );
+        if (ms > existing.createdAtMs) {
+          existing.createdAtMs = ms;
+          existing.createdAt = p.createdAt;
+        }
+      } else {
+        orderMap.set(key, {
+          orderKey: key,
+          reference: ref,
+          createdAt: p.createdAt,
+          createdAtMs: ms,
+          paymentMethod: String(p.paymentMethod || ""),
+          totalAmount: Number(p.amount || 0),
+          items: [p],
+        });
+      }
+    }
+
+    const sortedOrders = Array.from(orderMap.values()).sort(
+      (a, b) => b.createdAtMs - a.createdAtMs
+    );
+
+    // Regrouper par Mois / Année pour un repérage chronologique immédiat
+    const monthBuckets: Array<{ monthLabel: string; orders: OrderGroup[] }> = [];
+    for (const order of sortedOrders) {
+      const monthLabel = formatMonthYearHeading(order.createdAt);
+      const last = monthBuckets[monthBuckets.length - 1];
+      if (last && last.monthLabel === monthLabel) {
+        last.orders.push(order);
+      } else {
+        monthBuckets.push({ monthLabel, orders: [order] });
+      }
+    }
+    return monthBuckets;
+  }, [paidPurchases, orderPeriod, orderSearch]);
+
+  const totalFilteredOrdersCount = useMemo(
+    () =>
+      groupedOrdersByMonth.reduce((sum, bucket) => sum + bucket.orders.length, 0),
+    [groupedOrdersByMonth]
+  );
+
   if (loading) {
     return (
       <div className="py-20 text-center text-[15px] text-[#5b6963]">
@@ -435,16 +574,53 @@ export function MonEspacePage() {
   };
 
   const renderPurchasedProductsCard = () => (
-    <div className="bg-white border border-[#e4ded0] rounded-[24px] p-7 shadow-xs space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-heading text-2xl font-medium text-[#124837] inline-flex items-center gap-2.5">
-          <ShoppingBag className="w-5 h-5 text-[#96763f]" />
-          <span>Mes produits achetés ({paidPurchases.length})</span>
-        </h2>
+    <div className="space-y-6">
+      {/* En-tête + Barre de filtres façon Amazon "Vos commandes" */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <span className="block text-xs font-semibold uppercase tracking-[0.16em] text-[#96763f] mb-1">
+            Historique chronologique
+          </span>
+          <h2 className="font-heading text-2xl sm:text-[1.75rem] font-medium text-[#124837] inline-flex items-center gap-2.5">
+            <ShoppingBag className="w-5 h-5 text-[#96763f]" />
+            <span>Mes commandes ({totalFilteredOrdersCount})</span>
+          </h2>
+        </div>
+
+        {paidPurchases.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#5b6963] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Rechercher un produit ou une réf…"
+                className="w-full sm:w-[240px] pl-9 pr-3.5 py-2 rounded-full border border-[#dcd5c5] bg-white text-sm text-[#18221e]"
+              />
+            </div>
+
+            <select
+              value={orderPeriod}
+              onChange={(e) =>
+                setOrderPeriod(e.target.value as OrderPeriodFilter)
+              }
+              aria-label="Filtrer par période"
+              className="px-4 py-2 rounded-full border border-[#dcd5c5] bg-white text-sm font-medium text-[#18221e] cursor-pointer"
+            >
+              <option value="all">Toutes les commandes</option>
+              <option value="30d">30 derniers jours</option>
+              <option value="3m">3 derniers mois</option>
+              <option value="year">
+                Cette année ({new Date().getFullYear()})
+              </option>
+            </select>
+          </div>
+        )}
       </div>
 
       {paidPurchases.length === 0 ? (
-        <p className="text-[15px] text-[#5b6963]">
+        <div className="bg-white border border-[#e4ded0] rounded-[24px] p-8 text-[15px] text-[#5b6963]">
           Aucun achat enregistré pour le moment.{" "}
           <Link
             to="/boutique"
@@ -452,65 +628,187 @@ export function MonEspacePage() {
           >
             Découvrir la boutique &rarr;
           </Link>
-        </p>
+        </div>
+      ) : groupedOrdersByMonth.length === 0 ? (
+        <div className="bg-white border border-[#e4ded0] rounded-[24px] p-8 text-center space-y-3">
+          <p className="text-[15px] text-[#5b6963]">
+            Aucune commande ne correspond à votre filtre actuel.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setOrderPeriod("all");
+              setOrderSearch("");
+            }}
+            className="px-5 py-2 rounded-full bg-[#faf8f3] hover:bg-[#efeae0] border border-[#dcd5c5] text-sm font-semibold text-[#124837] cursor-pointer"
+          >
+            Afficher toutes mes commandes
+          </button>
+        </div>
       ) : (
-        <ul className="divide-y divide-[#efeae0] text-[15px]">
-          {paidPurchases.map((p) => (
-            <li
-              key={p.id}
-              className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <strong className="text-[#18221e]">{p.productTitle}</strong>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Payé
-                  </span>
-                </div>
-                <div className="text-xs text-[#5b6963] flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                  {formatOrderDate(p.createdAt) && (
-                    <span>Commandé le {formatOrderDate(p.createdAt)}</span>
-                  )}
-                  {p.reference && <span>Réf. {p.reference}</span>}
-                  {Number(p.quantity || 1) > 1 && (
-                    <span>Quantité : {p.quantity}</span>
-                  )}
-                  <span className="font-semibold text-[#124837]">
-                    {Number(p.amount || 0)
-                      .toFixed(2)
-                      .replace(".", ",")}{" "}
-                    € TTC
-                  </span>
-                </div>
+        <div className="space-y-8">
+          {groupedOrdersByMonth.map((bucket) => (
+            <div key={bucket.monthLabel} className="space-y-4">
+              {/* Séparateur chronologique Mois / Année */}
+              <div className="flex items-center gap-3">
+                <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#96763f] shrink-0">
+                  {bucket.monthLabel}
+                </h3>
+                <div className="h-px flex-1 bg-[#e4ded0]" />
+                <span className="text-xs text-[#5b6963] shrink-0">
+                  {bucket.orders.length}{" "}
+                  {bucket.orders.length > 1 ? "commandes" : "commande"}
+                </span>
               </div>
 
-              {p._isDigital && (
-                <div className="shrink-0">
-                  {p._downloadUrl ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerFileDownload(
-                          p._downloadUrl,
-                          p._downloadFileName
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[#e5cf9e]" />
-                      Télécharger l’e-book
-                    </button>
-                  ) : (
-                    <span className="inline-block text-xs text-[#5b6963] bg-[#faf8f3] border border-[#e4ded0] px-3 py-1.5 rounded-full">
-                      Fichier bientôt disponible
-                    </span>
-                  )}
-                </div>
-              )}
-            </li>
+              {/* Cartes de commande style Amazon */}
+              <div className="space-y-4">
+                {bucket.orders.map((order) => (
+                  <article
+                    key={order.orderKey}
+                    className="bg-white border border-[#dcd5c5] rounded-[22px] overflow-hidden shadow-[0_4px_18px_rgba(24,34,30,0.03)]"
+                  >
+                    {/* Bandeau d'en-tête de commande (Date, Total, Statut, N° de commande) */}
+                    <div className="bg-[#f5f1e8] border-b border-[#e4ded0] px-5 py-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div>
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5b6963]">
+                          Commande effectuée le
+                        </span>
+                        <strong className="block text-[13px] text-[#18221e] mt-0.5">
+                          {formatOrderDateLong(order.createdAt)}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5b6963]">
+                          Total
+                        </span>
+                        <strong className="block text-[13px] text-[#124837] mt-0.5">
+                          {order.totalAmount.toFixed(2).replace(".", ",")} € TTC
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5b6963]">
+                          Statut
+                        </span>
+                        <span className="inline-flex items-center gap-1 mt-0.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <CheckCircle2 className="w-3 h-3" />
+                          {formatPaymentMethodLabel(order.paymentMethod)}
+                        </span>
+                      </div>
+
+                      <div className="sm:text-right">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5b6963]">
+                          N° de commande
+                        </span>
+                        <span className="block text-[13px] font-semibold text-[#18221e] mt-0.5 truncate">
+                          {order.reference || "Confirmée"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Produits contenus dans cette commande */}
+                    <ul className="divide-y divide-[#efeae0]">
+                      {order.items.map((p) => {
+                        const productUrl = p._catalogMatch
+                          ? getProductDetailUrl(p._catalogMatch)
+                          : p.productId
+                          ? getProductDetailUrl(String(p.productId))
+                          : "/boutique";
+
+                        return (
+                          <li
+                            key={p.id}
+                            className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                          >
+                            <div className="flex items-start gap-4 min-w-0">
+                              {p._catalogMatch?.image ? (
+                                <Link
+                                  to={productUrl}
+                                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-[#f5f1e8] border border-[#e4ded0] shrink-0 block"
+                                >
+                                  <img
+                                    src={p._catalogMatch.image}
+                                    alt={p.productTitle}
+                                    className="w-full h-full object-cover object-center"
+                                  />
+                                </Link>
+                              ) : (
+                                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#faf8f3] border border-[#e4ded0] flex items-center justify-center text-[#96763f] shrink-0">
+                                  {p._isDigital ? (
+                                    <BookOpen className="w-6 h-6" />
+                                  ) : (
+                                    <ShoppingBag className="w-6 h-6" />
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="min-w-0 space-y-1">
+                                <Link
+                                  to={productUrl}
+                                  className="font-heading text-lg font-medium text-[#124837] hover:text-[#96763f] transition-colors leading-snug block"
+                                >
+                                  {p.productTitle}
+                                </Link>
+
+                                <div className="text-xs text-[#5b6963] flex flex-wrap items-center gap-x-3 gap-y-1">
+                                  <span>
+                                    Montant :{" "}
+                                    <strong className="text-[#18221e]">
+                                      {Number(p.amount || 0)
+                                        .toFixed(2)
+                                        .replace(".", ",")}{" "}
+                                      € TTC
+                                    </strong>
+                                  </span>
+                                  {Number(p.quantity || 1) > 1 && (
+                                    <span>Quantité : {p.quantity}</span>
+                                  )}
+                                  {Number(p.participantsCount || 0) > 1 && (
+                                    <span>
+                                      {p.participantsCount} participants
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Actions rapides à droite */}
+                            <div className="flex flex-wrap sm:flex-col items-stretch sm:items-end gap-2 shrink-0">
+                              {p._isDigital && p._downloadUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    triggerFileDownload(
+                                      p._downloadUrl,
+                                      p._downloadFileName
+                                    )
+                                  }
+                                  className="inline-flex items-center justify-center gap-1.5 px-4.5 py-2 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white text-xs font-semibold transition-colors cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5 text-[#ead9b5]" />
+                                  Télécharger l’e-book
+                                </button>
+                              )}
+
+                              <Link
+                                to={productUrl}
+                                className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#faf8f3] hover:bg-[#efeae0] text-[#18221e] text-xs font-semibold border border-[#dcd5c5] transition-colors"
+                              >
+                                Voir le produit
+                              </Link>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </article>
+                ))}
+              </div>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
@@ -672,7 +970,9 @@ export function MonEspacePage() {
             {paidPurchases.length > 0 && renderPurchasedProductsCard()}
           </>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+          <div className="space-y-10">
+            {renderPurchasedProductsCard()}
+
             <div className="bg-white border border-[#e4ded0] rounded-[24px] p-7 shadow-xs space-y-4">
               <h2 className="font-heading text-2xl font-medium text-[#124837] inline-flex items-center gap-2.5">
                 <Calendar className="w-5 h-5 text-[#96763f]" />
@@ -728,8 +1028,6 @@ export function MonEspacePage() {
                 </ul>
               )}
             </div>
-
-            {renderPurchasedProductsCard()}
           </div>
         )}
       </section>
