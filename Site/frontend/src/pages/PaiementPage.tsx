@@ -48,7 +48,8 @@ const STRIPE_PUBLISHABLE_KEY = (
 ).trim();
 
 const PAYPAL_CLIENT_ID = (
-  import.meta.env.VITE_PAYPAL_CLIENT_ID || ""
+  import.meta.env.VITE_PAYPAL_CLIENT_ID ||
+  "AXNMjdkGWb0iJbRzkLo4FpY6GFnxALM7Sgv1M3v9hIudvxfJGt51XA5i3pL7BIkf8dJjXgJD4UXu36ed"
 ).trim();
 
 const stripePromise = STRIPE_PUBLISHABLE_KEY
