@@ -100,23 +100,55 @@ function loadPayPalSdk(rawClientId: string): Promise<void> {
     const script = document.createElement("script");
     script.dataset.paypalSdk = "true";
     // Paramètres universels compatibles Sandbox & Live (toutes régions, y compris DOM-TOM)
-    script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
+    const sdkUrl = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
       clientId
     )}&currency=EUR&intent=capture&locale=fr_FR&components=buttons`;
+    script.src = sdkUrl;
     script.async = true;
+
+    let settled = false;
+    const timeoutId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      paypalSdkLoadPromise = null;
+      reject(
+        new Error(
+          `Délai dépassé (12s) lors du chargement du script PayPal (client-id ${clientId.slice(
+            0,
+            6
+          )}…${clientId.slice(-4)}, ${clientId.length} car.).`
+        )
+      );
+    }, 12000);
+
     script.onload = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeoutId);
       if (window.paypal?.Buttons) {
         resolve();
       } else {
         paypalSdkLoadPromise = null;
-        reject(new Error("Le SDK PayPal n’a pas pu s’initialiser."));
+        reject(
+          new Error(
+            `Script PayPal chargé mais window.paypal.Buttons introuvable (window.paypal=${typeof window.paypal}).`
+          )
+        );
       }
     };
-    script.onerror = () => {
+    script.onerror = (evt) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeoutId);
       paypalSdkLoadPromise = null;
+      const detail =
+        evt instanceof ErrorEvent && evt.message ? ` (${evt.message})` : "";
       reject(
         new Error(
-          "Impossible de charger PayPal (vérifiez votre clé publique VITE_PAYPAL_CLIENT_ID ou un éventuel bloqueur de scripts)."
+          `Échec du chargement du script PayPal${detail} — client-id=${clientId.slice(
+            0,
+            6
+          )}…${clientId.slice(-4)} (${clientId.length} car.). Vérifiez l'onglet Réseau / Console (HTTP 400 ou bloqueur).`
         )
       );
     };
@@ -197,160 +229,174 @@ export function PayPalButtonsBox({
     const container = containerRef.current;
     container.innerHTML = "";
 
-    const buttons = window.paypal.Buttons({
-      style: {
-        layout: "vertical",
-        color: "gold",
-        shape: "pill",
-        label: "paypal",
-        height: 48,
-      },
-      createOrder: async (_data, actions) => {
-        const {
-          amount: currentAmount,
-          description: currentDesc,
-          disabled: isDisabled,
-          validateBeforeCreate: validate,
-          onError: reportError,
-        } = latestPropsRef.current;
+    let buttons: ReturnType<NonNullable<Window["paypal"]>["Buttons"]>;
+    try {
+      buttons = window.paypal.Buttons({
+        style: {
+          layout: "vertical",
+          color: "gold",
+          shape: "pill",
+          label: "paypal",
+          height: 48,
+        },
+        createOrder: async (_data, actions) => {
+          const {
+            amount: currentAmount,
+            description: currentDesc,
+            disabled: isDisabled,
+            validateBeforeCreate: validate,
+            onError: reportError,
+          } = latestPropsRef.current;
 
-        if (isDisabled || currentAmount <= 0) {
-          const msg = "Le montant de la commande est invalide.";
-          reportError(msg);
-          throw new Error(msg);
-        }
-
-        const validationError = validate();
-        if (validationError) {
-          reportError(validationError);
-          throw new Error(validationError);
-        }
-
-        // 1. Tentative côté backend sécurisé (/api/paypal/create-order)
-        try {
-          const data = await postApiJson<{ ok: true; orderId: string }>(
-            "/api/paypal/create-order",
-            {
-              amount: currentAmount,
-              currency: "EUR",
-              description: currentDesc,
-            },
-            10000
-          );
-
-          if (data.orderId) {
-            usedServerOrder = true;
-            return data.orderId;
+          if (isDisabled || currentAmount <= 0) {
+            const msg = "Le montant de la commande est invalide.";
+            reportError(msg);
+            throw new Error(msg);
           }
-        } catch (backendErr) {
-          console.warn(
-            "[PayPalButtonsBox] Backend /api/paypal/create-order indisponible, bascule SDK PayPal direct:",
-            backendErr
-          );
-        }
 
-        // 2. Repli officiel via le SDK PayPal (test local ou avant redéploiement Render)
-        usedServerOrder = false;
-        return actions.order.create({
-          intent: "CAPTURE",
-          purchase_units: [
-            {
-              description: (currentDesc || "Commande JoYu Science").slice(0, 127),
-              amount: {
-                currency_code: "EUR",
-                value: currentAmount.toFixed(2),
+          const validationError = validate();
+          if (validationError) {
+            reportError(validationError);
+            throw new Error(validationError);
+          }
+
+          // 1. Tentative côté backend sécurisé (/api/paypal/create-order)
+          try {
+            const data = await postApiJson<{ ok: true; orderId: string }>(
+              "/api/paypal/create-order",
+              {
+                amount: currentAmount,
+                currency: "EUR",
+                description: currentDesc,
               },
-            },
-          ],
-          application_context: {
-            brand_name: "JoYu Science",
-            shipping_preference: "NO_SHIPPING",
-            user_action: "PAY_NOW",
-          },
-        });
-      },
-      onApprove: async (data, actions) => {
-        const {
-          onProcessingChange: setProcessing,
-          onSuccess: handleSuccess,
-          onError: reportError,
-        } = latestPropsRef.current;
+              10000
+            );
 
-        setProcessing?.(true);
-        try {
-          if (usedServerOrder) {
-            const capture = await postApiJson<{
-              ok: true;
-              orderId: string;
-              captureId: string;
-              payerEmail?: string | null;
-            }>("/api/paypal/capture-order", {
-              orderId: data.orderID,
-            });
-
-            await handleSuccess({
-              orderId: capture.orderId,
-              captureId: capture.captureId,
-              payerEmail: capture.payerEmail,
-            });
-          } else {
-            const details = await actions.order.capture();
-            const cap = details.purchase_units?.[0]?.payments?.captures?.[0];
-            const status = cap?.status || details.status || "";
-            if (status !== "COMPLETED" && details.status !== "COMPLETED") {
-              throw new Error(
-                "Le paiement PayPal n’a pas été finalisé. Aucun débit définitif n’a été validé."
-              );
+            if (data.orderId) {
+              usedServerOrder = true;
+              return data.orderId;
             }
-
-            await handleSuccess({
-              orderId: details.id || data.orderID,
-              captureId: cap?.id || details.id || data.orderID,
-              payerEmail: details.payer?.email_address || null,
-            });
+          } catch (backendErr) {
+            console.warn(
+              "[PayPalButtonsBox] Backend /api/paypal/create-order indisponible, bascule SDK PayPal direct:",
+              backendErr
+            );
           }
-        } catch (err: unknown) {
-          const msg =
+
+          // 2. Repli officiel via le SDK PayPal (test local ou avant redéploiement Render)
+          usedServerOrder = false;
+          return actions.order.create({
+            intent: "CAPTURE",
+            purchase_units: [
+              {
+                description: (currentDesc || "Commande JoYu Science").slice(0, 127),
+                amount: {
+                  currency_code: "EUR",
+                  value: currentAmount.toFixed(2),
+                },
+              },
+            ],
+            application_context: {
+              brand_name: "JoYu Science",
+              shipping_preference: "NO_SHIPPING",
+              user_action: "PAY_NOW",
+            },
+          });
+        },
+        onApprove: async (data, actions) => {
+          const {
+            onProcessingChange: setProcessing,
+            onSuccess: handleSuccess,
+            onError: reportError,
+          } = latestPropsRef.current;
+
+          setProcessing?.(true);
+          try {
+            if (usedServerOrder) {
+              const capture = await postApiJson<{
+                ok: true;
+                orderId: string;
+                captureId: string;
+                payerEmail?: string | null;
+              }>("/api/paypal/capture-order", {
+                orderId: data.orderID,
+              });
+
+              await handleSuccess({
+                orderId: capture.orderId,
+                captureId: capture.captureId,
+                payerEmail: capture.payerEmail,
+              });
+            } else {
+              const details = await actions.order.capture();
+              const cap = details.purchase_units?.[0]?.payments?.captures?.[0];
+              const status = cap?.status || details.status || "";
+              if (status !== "COMPLETED" && details.status !== "COMPLETED") {
+                throw new Error(
+                  "Le paiement PayPal n’a pas été finalisé. Aucun débit définitif n’a été validé."
+                );
+              }
+
+              await handleSuccess({
+                orderId: details.id || data.orderID,
+                captureId: cap?.id || details.id || data.orderID,
+                payerEmail: details.payer?.email_address || null,
+              });
+            }
+          } catch (err: unknown) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : `Erreur capture PayPal : ${String(err)}`;
+            reportError(msg);
+          } finally {
+            setProcessing?.(false);
+          }
+        },
+        onCancel: () => {
+          latestPropsRef.current.onProcessingChange?.(false);
+        },
+        onError: (err) => {
+          latestPropsRef.current.onProcessingChange?.(false);
+          const rawMessage =
             err instanceof Error
               ? err.message
-              : "Le paiement PayPal n’a pas pu être validé.";
-          reportError(msg);
-        } finally {
-          setProcessing?.(false);
-        }
-      },
-      onCancel: () => {
-        latestPropsRef.current.onProcessingChange?.(false);
-      },
-      onError: (err) => {
-        latestPropsRef.current.onProcessingChange?.(false);
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : "Une erreur PayPal est survenue. Aucun débit définitif n’a été validé.";
-        latestPropsRef.current.onError(message);
-      },
-    });
+              : typeof err === "string"
+              ? err
+              : JSON.stringify(err);
+          const message = `Erreur PayPal : ${rawMessage || "inconnue"}`;
+          setSdkError(message);
+          latestPropsRef.current.onError(message);
+        },
+      });
 
-    if (!buttons.isEligible()) {
-      setSdkError(
-        "Le bouton PayPal n’est pas éligible pour cette session. Vous pouvez régler par Carte Bancaire (Stripe)."
-      );
+      if (!buttons.isEligible()) {
+        setSdkError(
+          `PayPal non éligible (isEligible=false) pour client-id=${cleanClientId.slice(
+            0,
+            6
+          )}…${cleanClientId.slice(-4)}.`
+        );
+        return;
+      }
+
+      buttons.render(container).catch((err) => {
+        if (cancelled) return;
+        console.error("[PayPalButtonsBox] Erreur de rendu:", err);
+        const detail = err instanceof Error ? err.message : String(err);
+        setSdkError(`Erreur de rendu PayPal : ${detail}`);
+      });
+    } catch (syncErr) {
+      console.error("[PayPalButtonsBox] Exception synchrone:", syncErr);
+      const detail = syncErr instanceof Error ? syncErr.message : String(syncErr);
+      setSdkError(`Exception PayPal : ${detail}`);
       return;
     }
-
-    buttons.render(container).catch((err) => {
-      if (cancelled) return;
-      console.error("[PayPalButtonsBox] Erreur de rendu:", err);
-      setSdkError(
-        "Impossible d’afficher les boutons PayPal sur ce navigateur. Essayez de désactiver votre bloqueur de publicité ou utilisez Stripe."
-      );
-    });
 
     return () => {
       cancelled = true;
       try {
-        buttons.close?.();
+        buttons?.close?.();
       } catch {
         // Ignore cleanup errors
       }
