@@ -352,6 +352,17 @@ export function AdminPage() {
   });
   const [savingProduct, setSavingProduct] = useState(false);
 
+  // Sélection multiple pour suppression en lot (Super Administrateur)
+  const [selectedParticulierOrderKeys, setSelectedParticulierOrderKeys] =
+    useState<string[]>([]);
+  const [selectedQuoteIds, setSelectedQuoteIds] = useState<string[]>([]);
+  const [selectedIbookOrderIds, setSelectedIbookOrderIds] = useState<string[]>(
+    []
+  );
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
   // Gestion CRUD Comptes (Admin / Superadmin)
   const [showAddUserForm, setShowAddUserForm] = useState(false);
   const [newUserFullName, setNewUserFullName] = useState("");
@@ -1337,6 +1348,270 @@ export function AdminPage() {
     }
   };
 
+  const toggleItemSelection = (
+    id: string,
+    setter: React.Dispatch<React.SetStateAction<string[]>>
+  ) => {
+    setter((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = (
+    allIds: string[],
+    currentSelected: string[],
+    setter: React.Dispatch<React.SetStateAction<string[]>>
+  ) => {
+    if (allIds.length === 0) return;
+    const allSelected = allIds.every((id) => currentSelected.includes(id));
+    setter(allSelected ? [] : allIds);
+  };
+
+  const handleBulkDeleteParticulierOrders = async () => {
+    if (!isSuperAdmin) {
+      showAdminBanner(
+        "error",
+        "La suppression définitive est réservée au Super Administrateur."
+      );
+      return;
+    }
+    const visibleKeys = new Set(
+      particulierOrders.map((o) => `${o.collectionName}::${o.docId}`)
+    );
+    const targets = selectedParticulierOrderKeys.filter((k) =>
+      visibleKeys.has(k)
+    );
+    if (targets.length === 0) return;
+
+    if (
+      !window.confirm(
+        `Supprimer définitivement ${targets.length} commande(s) particulier sélectionnée(s) ?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    try {
+      const results = await Promise.allSettled(
+        targets.map(async (key) => {
+          const [colName, docId] = key.split("::") as [
+            "purchases" | "bookings",
+            string
+          ];
+          await deleteDoc(doc(db, colName, docId));
+          if (colName === "bookings") {
+            await syncPublicBusyInterval({
+              id: docId,
+              startDate: toDateKey(new Date()),
+              endDate: toDateKey(new Date()),
+              allDay: false,
+              status: "rejected",
+              source: "admin",
+            }).catch(() => {});
+          }
+        })
+      );
+      const deletedCount = results.filter((r) => r.status === "fulfilled").length;
+      const failedCount = results.length - deletedCount;
+      setSelectedParticulierOrderKeys([]);
+      if (failedCount === 0) {
+        showAdminBanner(
+          "success",
+          `${deletedCount} commande(s) particulier supprimée(s).`
+        );
+      } else {
+        showAdminBanner(
+          "error",
+          `${deletedCount} supprimée(s), ${failedCount} échec(s).`
+        );
+      }
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleBulkDeleteQuotes = async () => {
+    if (!isSuperAdmin) {
+      showAdminBanner(
+        "error",
+        "La suppression définitive est réservée au Super Administrateur."
+      );
+      return;
+    }
+    const visibleIds = new Set(filteredQuotes.map((q) => String(q.id)));
+    const targets = selectedQuoteIds.filter((id) => visibleIds.has(id));
+    if (targets.length === 0) return;
+
+    if (
+      !window.confirm(
+        `Supprimer définitivement ${targets.length} devis entreprise sélectionné(s) ?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    try {
+      const results = await Promise.allSettled(
+        targets.map((docId) => deleteDoc(doc(db, "b2b_quotes", docId)))
+      );
+      const deletedCount = results.filter((r) => r.status === "fulfilled").length;
+      const failedCount = results.length - deletedCount;
+      setSelectedQuoteIds([]);
+      if (failedCount === 0) {
+        showAdminBanner(
+          "success",
+          `${deletedCount} devis entreprise supprimé(s).`
+        );
+      } else {
+        showAdminBanner(
+          "error",
+          `${deletedCount} supprimé(s), ${failedCount} échec(s).`
+        );
+      }
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleBulkDeleteIbookOrders = async () => {
+    if (!isSuperAdmin) {
+      showAdminBanner(
+        "error",
+        "La suppression définitive est réservée au Super Administrateur."
+      );
+      return;
+    }
+    const visibleIds = new Set(ibookOrders.map((p) => String(p.id)));
+    const targets = selectedIbookOrderIds.filter((id) => visibleIds.has(id));
+    if (targets.length === 0) return;
+
+    if (
+      !window.confirm(
+        `Supprimer définitivement ${targets.length} commande(s) iBook sélectionnée(s) ?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    try {
+      const results = await Promise.allSettled(
+        targets.map((docId) => deleteDoc(doc(db, "purchases", docId)))
+      );
+      const deletedCount = results.filter((r) => r.status === "fulfilled").length;
+      const failedCount = results.length - deletedCount;
+      setSelectedIbookOrderIds([]);
+      if (failedCount === 0) {
+        showAdminBanner(
+          "success",
+          `${deletedCount} commande(s) iBook supprimée(s).`
+        );
+      } else {
+        showAdminBanner(
+          "error",
+          `${deletedCount} supprimée(s), ${failedCount} échec(s).`
+        );
+      }
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleBulkDeleteUsers = async () => {
+    if (!isSuperAdmin) {
+      showAdminBanner(
+        "error",
+        "Seul le Super Administrateur peut supprimer des comptes."
+      );
+      return;
+    }
+    const deletableIds = new Set(
+      filteredUsers
+        .filter((u) => String(u.id) !== user?.uid)
+        .map((u) => String(u.id))
+    );
+    const targets = selectedUserIds.filter((id) => deletableIds.has(id));
+    if (targets.length === 0) return;
+
+    if (
+      !window.confirm(
+        `Supprimer définitivement ${targets.length} compte(s) utilisateur sélectionné(s) ?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    try {
+      const results = await Promise.allSettled(
+        targets.map((docId) => deleteDoc(doc(db, "users", docId)))
+      );
+      const deletedCount = results.filter((r) => r.status === "fulfilled").length;
+      const failedCount = results.length - deletedCount;
+      setSelectedUserIds([]);
+      if (failedCount === 0) {
+        showAdminBanner(
+          "success",
+          `${deletedCount} compte(s) utilisateur supprimé(s).`
+        );
+      } else {
+        showAdminBanner(
+          "error",
+          `${deletedCount} compte(s) supprimé(s), ${failedCount} échec(s).`
+        );
+      }
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleBulkDeleteCatalogProducts = async () => {
+    if (!isSuperAdmin) {
+      setCatalogStatus({
+        type: "error",
+        message:
+          "La suppression de produits du catalogue est réservée au Super Administrateur.",
+      });
+      return;
+    }
+    const visibleIds = new Set(catalogProducts.map((p) => p.id));
+    const targets = selectedProductIds.filter((id) => visibleIds.has(id));
+    if (targets.length === 0) return;
+
+    if (
+      !window.confirm(
+        `Supprimer définitivement ${targets.length} produit(s) sélectionné(s) du catalogue ?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    setCatalogStatus(null);
+    try {
+      const results = await Promise.allSettled(
+        targets.map((productId) => deleteDoc(doc(db, "products", productId)))
+      );
+      const deletedCount = results.filter((r) => r.status === "fulfilled").length;
+      const failedCount = results.length - deletedCount;
+      if (targets.includes(selectedProductToEditId)) {
+        loadProductIntoForm(null);
+      }
+      setSelectedProductIds([]);
+      setCatalogStatus({
+        type: failedCount === 0 ? "success" : "error",
+        message:
+          failedCount === 0
+            ? `${deletedCount} produit(s) supprimé(s) du catalogue.`
+            : `${deletedCount} produit(s) supprimé(s), ${failedCount} échec(s).`,
+      });
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const pendingCount = requests.filter((r) => r.status === "pending").length;
 
   return (
@@ -1817,11 +2092,47 @@ export function AdminPage() {
               </form>
             )}
 
-            {(orderCategoryFilter === "all" || orderCategoryFilter === "particuliers") && (
+            {(orderCategoryFilter === "all" || orderCategoryFilter === "particuliers") && (() => {
+              const allPartKeys = particulierOrders.map(
+                (o) => `${o.collectionName}::${o.docId}`
+              );
+              const selectedPartCount = allPartKeys.filter((k) =>
+                selectedParticulierOrderKeys.includes(k)
+              ).length;
+              const allPartSelected =
+                allPartKeys.length > 0 &&
+                selectedPartCount === allPartKeys.length;
+
+              return (
               <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
-                <div className="p-4 bg-[#f7f4ec] border-b border-[#dfd9ca] font-heading font-bold text-[#0f4a38] flex items-center gap-2">
-                  <User className="w-4.5 h-4.5 text-[#9e7d43]" />
-                  <span>Commandes Particuliers ({particulierOrders.length})</span>
+                <div className="p-4 bg-[#f7f4ec] border-b border-[#dfd9ca] font-heading font-bold text-[#0f4a38] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <User className="w-4.5 h-4.5 text-[#9e7d43]" />
+                    <span>Commandes Particuliers ({particulierOrders.length})</span>
+                  </div>
+                  {isSuperAdmin && selectedPartCount > 0 && (
+                    <div className="flex items-center gap-2 font-sans text-xs">
+                      <span className="text-[#52605b] font-semibold">
+                        {selectedPartCount} sélectionnée(s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedParticulierOrderKeys([])}
+                        className="px-2.5 py-1 rounded-full border border-[#dfd9ca] bg-white hover:bg-[#fbf9f4] text-[#52605b] font-semibold cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkDeleting}
+                        onClick={handleBulkDeleteParticulierOrders}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Supprimer ({selectedPartCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {particulierOrders.length === 0 ? (
                   <p className="p-5 text-sm text-[#52605b]">Aucune commande particulier trouvée.</p>
@@ -1829,6 +2140,23 @@ export function AdminPage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-[#fbf9f4] border-b border-[#dfd9ca] font-bold">
                       <tr>
+                        {isSuperAdmin && (
+                          <th className="p-4 w-10">
+                            <input
+                              type="checkbox"
+                              aria-label="Tout sélectionner (Commandes Particuliers)"
+                              checked={allPartSelected}
+                              onChange={() =>
+                                toggleSelectAll(
+                                  allPartKeys,
+                                  selectedParticulierOrderKeys,
+                                  setSelectedParticulierOrderKeys
+                                )
+                              }
+                              className="w-4 h-4 accent-[#0f4a38] cursor-pointer"
+                            />
+                          </th>
+                        )}
                         <th className="p-4">Date</th>
                         <th className="p-4">Prestation</th>
                         <th className="p-4">Client</th>
@@ -1839,8 +2167,28 @@ export function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
-                      {particulierOrders.map((o) => (
-                        <tr key={o.id}>
+                      {particulierOrders.map((o) => {
+                        const rowKey = `${o.collectionName}::${o.docId}`;
+                        const isChecked =
+                          selectedParticulierOrderKeys.includes(rowKey);
+                        return (
+                        <tr key={o.id} className={isChecked ? "bg-red-50/40" : ""}>
+                          {isSuperAdmin && (
+                            <td className="p-4">
+                              <input
+                                type="checkbox"
+                                aria-label={`Sélectionner ${o.title}`}
+                                checked={isChecked}
+                                onChange={() =>
+                                  toggleItemSelection(
+                                    rowKey,
+                                    setSelectedParticulierOrderKeys
+                                  )
+                                }
+                                className="w-4 h-4 accent-[#0f4a38] cursor-pointer"
+                              />
+                            </td>
+                          )}
                           <td className="p-4 text-[#52605b] whitespace-nowrap">
                             {formatAdminOrderDate(o.createdAt)}
                           </td>
@@ -1872,18 +2220,54 @@ export function AdminPage() {
                             </td>
                           )}
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
               </div>
-            )}
+              );
+            })()}
 
-            {(orderCategoryFilter === "all" || orderCategoryFilter === "entreprises") && (
+            {(orderCategoryFilter === "all" || orderCategoryFilter === "entreprises") && (() => {
+              const allQuoteIds = filteredQuotes.map((q) => String(q.id));
+              const selectedQuotesCount = allQuoteIds.filter((id) =>
+                selectedQuoteIds.includes(id)
+              ).length;
+              const allQuotesSelected =
+                allQuoteIds.length > 0 &&
+                selectedQuotesCount === allQuoteIds.length;
+
+              return (
               <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
-                <div className="p-4 bg-[#f3edf7] border-b border-[#dfd9ca] font-heading font-bold text-[#452e57] flex items-center gap-2">
-                  <FileText className="w-4.5 h-4.5" />
-                  <span>Commandes Entreprises &amp; Devis ({filteredQuotes.length})</span>
+                <div className="p-4 bg-[#f3edf7] border-b border-[#dfd9ca] font-heading font-bold text-[#452e57] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="w-4.5 h-4.5" />
+                    <span>Commandes Entreprises &amp; Devis ({filteredQuotes.length})</span>
+                  </div>
+                  {isSuperAdmin && selectedQuotesCount > 0 && (
+                    <div className="flex items-center gap-2 font-sans text-xs">
+                      <span className="text-[#452e57] font-semibold">
+                        {selectedQuotesCount} sélectionné(s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedQuoteIds([])}
+                        className="px-2.5 py-1 rounded-full border border-[#dfd9ca] bg-white hover:bg-[#fbf9fc] text-[#52605b] font-semibold cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkDeleting}
+                        onClick={handleBulkDeleteQuotes}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Supprimer ({selectedQuotesCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {filteredQuotes.length === 0 ? (
                   <p className="p-5 text-sm text-[#52605b]">Aucune commande ou devis entreprise trouvé.</p>
@@ -1891,6 +2275,23 @@ export function AdminPage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-[#fbf9fc] border-b border-[#dfd9ca] font-bold">
                       <tr>
+                        {isSuperAdmin && (
+                          <th className="p-4 w-10">
+                            <input
+                              type="checkbox"
+                              aria-label="Tout sélectionner (Devis Entreprises)"
+                              checked={allQuotesSelected}
+                              onChange={() =>
+                                toggleSelectAll(
+                                  allQuoteIds,
+                                  selectedQuoteIds,
+                                  setSelectedQuoteIds
+                                )
+                              }
+                              className="w-4 h-4 accent-[#452e57] cursor-pointer"
+                            />
+                          </th>
+                        )}
                         <th className="p-4">Date</th>
                         <th className="p-4">Réf. Devis</th>
                         <th className="p-4">Entreprise &amp; Contact</th>
@@ -1901,8 +2302,24 @@ export function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
-                      {filteredQuotes.map((q) => (
-                        <tr key={q.id}>
+                      {filteredQuotes.map((q) => {
+                        const qId = String(q.id);
+                        const isChecked = selectedQuoteIds.includes(qId);
+                        return (
+                        <tr key={q.id} className={isChecked ? "bg-red-50/40" : ""}>
+                          {isSuperAdmin && (
+                            <td className="p-4">
+                              <input
+                                type="checkbox"
+                                aria-label={`Sélectionner devis ${q.quoteNumber || q.companyName}`}
+                                checked={isChecked}
+                                onChange={() =>
+                                  toggleItemSelection(qId, setSelectedQuoteIds)
+                                }
+                                className="w-4 h-4 accent-[#452e57] cursor-pointer"
+                              />
+                            </td>
+                          )}
                           <td className="p-4 text-[#52605b] whitespace-nowrap">
                             {formatAdminOrderDate(q.createdAt)}
                           </td>
@@ -1982,18 +2399,54 @@ export function AdminPage() {
                             </td>
                           )}
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
               </div>
-            )}
+              );
+            })()}
 
-            {(orderCategoryFilter === "all" || orderCategoryFilter === "ibooks") && (
+            {(orderCategoryFilter === "all" || orderCategoryFilter === "ibooks") && (() => {
+              const allIbookIds = ibookOrders.map((p) => String(p.id));
+              const selectedIbooksCount = allIbookIds.filter((id) =>
+                selectedIbookOrderIds.includes(id)
+              ).length;
+              const allIbooksSelected =
+                allIbookIds.length > 0 &&
+                selectedIbooksCount === allIbookIds.length;
+
+              return (
               <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
-                <div className="p-4 bg-[#fbf6ea] border-b border-[#dfd9ca] font-heading font-bold text-[#9e7d43] flex items-center gap-2">
-                  <BookOpen className="w-4.5 h-4.5" />
-                  <span>Commandes iBooks &amp; Guides Numériques ({ibookOrders.length})</span>
+                <div className="p-4 bg-[#fbf6ea] border-b border-[#dfd9ca] font-heading font-bold text-[#9e7d43] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="w-4.5 h-4.5" />
+                    <span>Commandes iBooks &amp; Guides Numériques ({ibookOrders.length})</span>
+                  </div>
+                  {isSuperAdmin && selectedIbooksCount > 0 && (
+                    <div className="flex items-center gap-2 font-sans text-xs">
+                      <span className="text-[#9e7d43] font-semibold">
+                        {selectedIbooksCount} sélectionnée(s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIbookOrderIds([])}
+                        className="px-2.5 py-1 rounded-full border border-[#dfd9ca] bg-white hover:bg-[#fbf9f4] text-[#52605b] font-semibold cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkDeleting}
+                        onClick={handleBulkDeleteIbookOrders}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Supprimer ({selectedIbooksCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {ibookOrders.length === 0 ? (
                   <p className="p-5 text-sm text-[#52605b]">Aucune commande d’iBook trouvée.</p>
@@ -2001,6 +2454,23 @@ export function AdminPage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-[#fbf9f4] border-b border-[#dfd9ca] font-bold">
                       <tr>
+                        {isSuperAdmin && (
+                          <th className="p-4 w-10">
+                            <input
+                              type="checkbox"
+                              aria-label="Tout sélectionner (Commandes iBooks)"
+                              checked={allIbooksSelected}
+                              onChange={() =>
+                                toggleSelectAll(
+                                  allIbookIds,
+                                  selectedIbookOrderIds,
+                                  setSelectedIbookOrderIds
+                                )
+                              }
+                              className="w-4 h-4 accent-[#0f4a38] cursor-pointer"
+                            />
+                          </th>
+                        )}
                         <th className="p-4">Date</th>
                         <th className="p-4">iBook / Guide</th>
                         <th className="p-4">Acheteur</th>
@@ -2010,8 +2480,27 @@ export function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dfd9ca]">
-                      {ibookOrders.map((p) => (
-                        <tr key={p.id}>
+                      {ibookOrders.map((p) => {
+                        const pId = String(p.id);
+                        const isChecked = selectedIbookOrderIds.includes(pId);
+                        return (
+                        <tr key={p.id} className={isChecked ? "bg-red-50/40" : ""}>
+                          {isSuperAdmin && (
+                            <td className="p-4">
+                              <input
+                                type="checkbox"
+                                aria-label={`Sélectionner ${p.productTitle}`}
+                                checked={isChecked}
+                                onChange={() =>
+                                  toggleItemSelection(
+                                    pId,
+                                    setSelectedIbookOrderIds
+                                  )
+                                }
+                                className="w-4 h-4 accent-[#0f4a38] cursor-pointer"
+                              />
+                            </td>
+                          )}
                           <td className="p-4 text-[#52605b] whitespace-nowrap">
                             {formatAdminOrderDate(p.createdAt)}
                           </td>
@@ -2040,12 +2529,14 @@ export function AdminPage() {
                             </td>
                           )}
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -2448,10 +2939,65 @@ export function AdminPage() {
               </form>
             )}
 
+            {(() => {
+              const deletableUserIds = filteredUsers
+                .filter((u) => String(u.id) !== user?.uid)
+                .map((u) => String(u.id));
+              const selectedUsersCount = deletableUserIds.filter((id) =>
+                selectedUserIds.includes(id)
+              ).length;
+              const allUsersSelected =
+                deletableUserIds.length > 0 &&
+                selectedUsersCount === deletableUserIds.length;
+
+              return (
             <div className="bg-white border border-[#dfd9ca] rounded-2xl overflow-x-auto shadow-xs">
+              {isSuperAdmin && selectedUsersCount > 0 && (
+                <div className="px-4 py-3 bg-red-50/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-red-900">
+                    {selectedUsersCount} compte(s) sélectionné(s)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUserIds([])}
+                      className="px-3 py-1 rounded-full border border-red-200 bg-white hover:bg-red-50 text-red-900 font-semibold cursor-pointer"
+                    >
+                      Tout désélectionner
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkDeleting}
+                      onClick={handleBulkDeleteUsers}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Supprimer la sélection ({selectedUsersCount})
+                    </button>
+                  </div>
+                </div>
+              )}
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#f7f4ec] border-b border-[#dfd9ca] text-[#0f4a38] font-bold">
                   <tr>
+                    {isSuperAdmin && (
+                      <th className="p-4 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label="Tout sélectionner (Comptes)"
+                          checked={allUsersSelected}
+                          disabled={deletableUserIds.length === 0}
+                          onChange={() =>
+                            toggleSelectAll(
+                              deletableUserIds,
+                              selectedUserIds,
+                              setSelectedUserIds
+                            )
+                          }
+                          className="w-4 h-4 accent-[#0f4a38] cursor-pointer disabled:opacity-40"
+                        />
+                      </th>
+                    )}
                     <th className="p-4">Rôle &amp; Droits</th>
                     <th className="p-4">Nom / Entreprise</th>
                     <th className="p-4">E-mail &amp; Téléphone</th>
@@ -2463,9 +3009,25 @@ export function AdminPage() {
                 <tbody className="divide-y divide-[#dfd9ca]">
                   {filteredUsers.map((u) => {
                     const roleVal = (u.role || "particulier") as AccountRole;
-                    const isSelf = String(u.id) === user?.uid;
+                    const uId = String(u.id);
+                    const isSelf = uId === user?.uid;
+                    const isChecked = !isSelf && selectedUserIds.includes(uId);
                     return (
-                      <tr key={u.id}>
+                      <tr key={u.id} className={isChecked ? "bg-red-50/40" : ""}>
+                        {isSuperAdmin && (
+                          <td className="p-4">
+                            <input
+                              type="checkbox"
+                              aria-label={`Sélectionner ${u.fullName || u.email}`}
+                              checked={isChecked}
+                              disabled={isSelf}
+                              onChange={() =>
+                                toggleItemSelection(uId, setSelectedUserIds)
+                              }
+                              className="w-4 h-4 accent-[#0f4a38] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                            />
+                          </td>
+                        )}
                         <td className="p-4">
                           {isSuperAdmin ? (
                             <select
@@ -2549,6 +3111,8 @@ export function AdminPage() {
                 </tbody>
               </table>
             </div>
+              );
+            })()}
           </div>
         )}
 
@@ -3364,10 +3928,65 @@ export function AdminPage() {
             </div>
 
             {/* LISTE DES PRODUITS ENREGISTRÉS EN BASE (MODIFIER / SUPPRIMER) */}
+            {(() => {
+              const allProdIds = catalogProducts.map((p) => p.id);
+              const selectedProdCount = allProdIds.filter((id) =>
+                selectedProductIds.includes(id)
+              ).length;
+              const allProdSelected =
+                allProdIds.length > 0 &&
+                selectedProdCount === allProdIds.length;
+
+              return (
             <div className="bg-white border border-[#dfd9ca] rounded-2xl p-6 shadow-xs space-y-4">
-              <h3 className="font-heading text-lg font-bold text-[#0f4a38]">
-                Produits enregistrés dans la base de données ({catalogProducts.length})
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {isSuperAdmin && catalogProducts.length > 0 && (
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#52605b] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allProdSelected}
+                        onChange={() =>
+                          toggleSelectAll(
+                            allProdIds,
+                            selectedProductIds,
+                            setSelectedProductIds
+                          )
+                        }
+                        className="w-4 h-4 accent-[#0f4a38] cursor-pointer"
+                      />
+                      <span>Tout sélectionner</span>
+                    </label>
+                  )}
+                  <h3 className="font-heading text-lg font-bold text-[#0f4a38]">
+                    Produits enregistrés dans la base de données ({catalogProducts.length})
+                  </h3>
+                </div>
+
+                {isSuperAdmin && selectedProdCount > 0 && (
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-semibold text-[#52605b]">
+                      {selectedProdCount} sélectionné(s)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProductIds([])}
+                      className="px-3 py-1 rounded-full border border-[#dfd9ca] bg-white hover:bg-[#fbf9f4] text-[#52605b] font-semibold cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkDeleting}
+                      onClick={handleBulkDeleteCatalogProducts}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Supprimer ({selectedProdCount})
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {catalogProducts.length === 0 ? (
                 <p className="text-xs text-[#52605b]">
@@ -3375,34 +3994,51 @@ export function AdminPage() {
                 </p>
               ) : (
                 <ul className="divide-y divide-[#dfd9ca]">
-                  {catalogProducts.map((p) => (
+                  {catalogProducts.map((p) => {
+                    const isChecked = selectedProductIds.includes(p.id);
+                    return (
                     <li
                       key={p.id}
-                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                      className={`py-3.5 px-2 -mx-2 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs transition-colors ${
+                        isChecked ? "bg-red-50/50" : ""
+                      }`}
                     >
-                      <div className="space-y-1">
-                        <strong className="text-sm text-[#141f1b] block">{p.title}</strong>
-                        <span className="text-[#52605b] block">
-                          Prix affiché : <strong>{p.priceDisplay}</strong> ({p.price} €) • Public :{" "}
-                          <strong>{p.universe}</strong> • Identifiant : <code>{p.id}</code>
-                        </span>
-                        <span className="text-[#9e7d43] block">
-                          Catégories : [{p.categories.join(", ")}] • Section : {p.sectionNumber} (
-                          {p.sectionTitle})
-                        </span>
-                        {p.categories.includes("ibooks") && (
-                          <span
-                            className={`inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              p.downloadUrl
-                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                : "bg-amber-50 text-amber-900 border border-amber-200"
-                            }`}
-                          >
-                            {p.downloadUrl
-                              ? `Fichier iBook joint : ${p.downloadFileName || "Prêt au téléchargement"}`
-                              : "Aucun fichier iBook joint"}
-                          </span>
+                      <div className="flex items-start gap-3">
+                        {isSuperAdmin && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Sélectionner ${p.title}`}
+                            checked={isChecked}
+                            onChange={() =>
+                              toggleItemSelection(p.id, setSelectedProductIds)
+                            }
+                            className="w-4 h-4 mt-1 accent-[#0f4a38] cursor-pointer shrink-0"
+                          />
                         )}
+                        <div className="space-y-1">
+                          <strong className="text-sm text-[#141f1b] block">{p.title}</strong>
+                          <span className="text-[#52605b] block">
+                            Prix affiché : <strong>{p.priceDisplay}</strong> ({p.price} €) • Public :{" "}
+                            <strong>{p.universe}</strong> • Identifiant : <code>{p.id}</code>
+                          </span>
+                          <span className="text-[#9e7d43] block">
+                            Catégories : [{p.categories.join(", ")}] • Section : {p.sectionNumber} (
+                            {p.sectionTitle})
+                          </span>
+                          {p.categories.includes("ibooks") && (
+                            <span
+                              className={`inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                p.downloadUrl
+                                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                  : "bg-amber-50 text-amber-900 border border-amber-200"
+                              }`}
+                            >
+                              {p.downloadUrl
+                                ? `Fichier iBook joint : ${p.downloadFileName || "Prêt au téléchargement"}`
+                                : "Aucun fichier iBook joint"}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
@@ -3423,10 +4059,13 @@ export function AdminPage() {
                         </button>
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
       </section>
