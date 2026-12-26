@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { getCorsHeaders } from "../../../lib/cors";
 import { buildSubject } from "../../../lib/emailSubject";
+import {
+  checkHasPersonalSpaceInFirebase,
+  findProductDownloadInfoInFirebase,
+  resolveActionButton,
+  type ResolvedActionButton,
+} from "../../../lib/orderEmailAction";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -51,6 +57,37 @@ export async function GET(req: Request) {
   );
 }
 
+function escapeHtmlAttr(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function applyResolvedActionButtonToHtml(
+  html: string,
+  button: ResolvedActionButton,
+  options: { hasPersonalSpace: boolean; hasDirectDownload: boolean }
+): string {
+  const safeHref = escapeHtmlAttr(button.url);
+  const safeLabel = escapeHtmlAttr(button.label);
+
+  let updated = html.replace(
+    /<a\b([^>]*?)href="[^"]*"([^>]*?)>(\s*(?:Télécharger mon e-book \/ Accéder à mon espace|Télécharger mon produit \/ Accéder à mon espace|Télécharger mon produit|Accéder à mon espace)\s*)<\/a>/i,
+    `<a$1href="${safeHref}"$2>${safeLabel}</a>`
+  );
+
+  if (!options.hasPersonalSpace && options.hasDirectDownload) {
+    updated = updated.replace(
+      /Votre fichier est disponible immédiatement depuis votre espace personnel\./i,
+      "Votre produit est disponible immédiatement en cliquant sur le bouton ci-dessous."
+    );
+  }
+
+  return updated;
+}
+
 export async function POST(req: Request) {
   const origin = req.headers.get("origin");
   const corsHeaders = getCorsHeaders(origin);
@@ -95,10 +132,57 @@ export async function POST(req: Request) {
       isAdminAlert: Boolean(body.isAdminAlert),
     });
 
-    const html =
+    const isAdminAlert = Boolean(body.isAdminAlert);
+    const emailType = typeof body.type === "string" ? body.type.trim() : "";
+    const orderId =
+      typeof body.orderId === "string" && body.orderId.trim()
+        ? body.orderId.trim()
+        : typeof body.bookingRef === "string" && body.bookingRef.trim()
+        ? body.bookingRef.trim()
+        : "";
+
+    let html =
       typeof body.html === "string" && body.html.trim()
         ? body.html
         : `<p>${String(body.text || body.offerTitle || "Notification JoYu Science")}</p>`;
+
+    let resolvedAction: ResolvedActionButton | null = null;
+    const isDigitalOrderEmail =
+      !isAdminAlert &&
+      (emailType === "digital_product" ||
+        emailType === "digital_confirm" ||
+        Boolean(body.downloadFileName) ||
+        Boolean(body.productId));
+
+    if (isDigitalOrderEmail) {
+      const firebaseHasSpace = await checkHasPersonalSpaceInFirebase(to);
+      const hasPersonalSpace =
+        firebaseHasSpace !== null
+          ? firebaseHasSpace
+          : Boolean(body.hasPersonalSpace);
+
+      const productInfo = await findProductDownloadInfoInFirebase({
+        productId: typeof body.productId === "string" ? body.productId : null,
+        offerTitle: typeof body.offerTitle === "string" ? body.offerTitle : null,
+        orderId: orderId || null,
+        downloadFileName:
+          typeof body.downloadFileName === "string"
+            ? body.downloadFileName
+            : null,
+      });
+
+      resolvedAction = resolveActionButton({
+        email: to,
+        hasPersonalSpace,
+        downloadFileName: productInfo.downloadFileName,
+        orderId,
+      });
+
+      html = applyResolvedActionButtonToHtml(html, resolvedAction, {
+        hasPersonalSpace,
+        hasDirectDownload: Boolean(productInfo.downloadFileName),
+      });
+    }
 
     const text =
       typeof body.text === "string" && body.text.trim()
@@ -141,7 +225,13 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(
-      { ok: true, id: data?.id || null, to, subject },
+      {
+        ok: true,
+        id: data?.id || null,
+        to,
+        subject,
+        ...(resolvedAction ? { actionButton: resolvedAction } : {}),
+      },
       { status: 200, headers: corsHeaders }
     );
   } catch (err: unknown) {

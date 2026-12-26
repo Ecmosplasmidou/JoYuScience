@@ -38,6 +38,9 @@ export interface SendPersonalizedEmailsInput {
   amountLabel?: string;
   accessUrl?: string;
   customMessage?: string;
+  productId?: string;
+  downloadFileName?: string | null;
+  hasPersonalSpace?: boolean;
 }
 
 export function detectNotificationKind(params: {
@@ -304,7 +307,7 @@ function buildClientHtml(
           ])}
           ${
             safeAccessUrl
-              ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:bold;">Télécharger mon e-book / Accéder à mon espace</a></p>`
+              ? `<p><a href="${safeAccessUrl}" style="display:inline-block;background:#124837;color:#ffffff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:bold;">Télécharger mon produit / Accéder à mon espace</a></p>`
               : ""
           }
         `,
@@ -398,6 +401,10 @@ export async function sendPersonalizedEmails(
       companyName: input.companyName,
       quoteRef: input.quoteNumber,
       bookingRef: input.bookingRef,
+      orderId: input.bookingRef,
+      productId: input.productId,
+      downloadFileName: input.downloadFileName ?? undefined,
+      hasPersonalSpace: input.hasPersonalSpace,
       html: buildClientHtml(input, target),
     });
   }

@@ -726,6 +726,9 @@ function PaiementPageContent() {
             slotLabel: item.slot,
             quantity: item.quantity,
             amountLabel: `${itemTotal.toFixed(2).replace(".", ",")} € TTC`,
+            productId: item.id,
+            downloadFileName: resolvedFileName || null,
+            hasPersonalSpace: Boolean(user),
             accessUrl:
               resolvedDownloadUrl || `${window.location.origin}/mon-espace`,
           }).catch((err) =>
@@ -785,6 +788,9 @@ function PaiementPageContent() {
           offerTitle: upsellTitle,
           bookingRef: refCode,
           amountLabel: `${activeUpsell.price.toFixed(2).replace(".", ",")} € TTC`,
+          productId: activeUpsell.id,
+          downloadFileName: upsellFileName || null,
+          hasPersonalSpace: Boolean(user),
           accessUrl:
             upsellDownloadUrl || `${window.location.origin}/mon-espace`,
         }).catch((err) =>
