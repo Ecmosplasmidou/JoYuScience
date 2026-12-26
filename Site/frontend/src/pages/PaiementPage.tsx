@@ -117,6 +117,7 @@ interface CheckoutDraft {
 interface PurchasedDownloadItem {
   title: string;
   url: string;
+  fallbackUrl?: string;
   fileName: string;
 }
 
@@ -137,61 +138,102 @@ function buildBackendDownloadUrl(fileName: string, orderId: string): string {
   )}&order=${encodeURIComponent(orderId)}`;
 }
 
-function resolveInstantDownloadUrl(
-  downloadFileName: string | undefined,
-  downloadUrl: string | undefined,
-  orderId: string
-): string {
-  const cleanFileName = downloadFileName?.trim();
-  if (cleanFileName) {
-    return buildBackendDownloadUrl(cleanFileName, orderId);
-  }
-  if (downloadUrl && isSafeHref(downloadUrl)) {
-    return downloadUrl;
-  }
-  return "";
-}
-
-function triggerDirectDownload(url: string, fileName: string) {
-  if (!url) return;
-  const isBackendDownload = url.includes("/api/download?");
-  if (!isBackendDownload && !isSafeHref(url)) return;
-
-  if (url.startsWith("data:")) {
-    try {
-      const [header, base64Data] = url.split(",");
-      const mimeMatch = header.match(/data:([^;]+);base64/i);
-      const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
-      const binary = atob(base64Data || "");
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: mime });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = fileName || "guide-joyu-science.pdf";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-      return;
-    } catch {
-      // Fallback ci-dessous
-    }
-  }
-
+function triggerBlobDownload(blob: Blob, fileName: string) {
+  const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName || "guide-joyu-science.pdf";
-  if (!isBackendDownload) {
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-  }
+  a.href = blobUrl;
+  a.download = fileName || "produit-joyu-science.pdf";
+  a.style.display = "none";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+}
+
+function decodeDataUriToBlob(dataUri: string): Blob | null {
+  try {
+    const commaIdx = dataUri.indexOf(",");
+    if (commaIdx === -1) return null;
+    const header = dataUri.slice(0, commaIdx);
+    const base64Data = dataUri.slice(commaIdx + 1);
+    const mimeMatch = header.match(/data:([^;]+);base64/i);
+    const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
+    const binary = atob(base64Data || "");
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+async function triggerDirectDownload(
+  url: string,
+  fileName: string,
+  fallbackUrl?: string
+): Promise<void> {
+  const safeName = fileName?.trim() || "produit-joyu-science.pdf";
+  const candidates = [url, fallbackUrl]
+    .map((u) => (typeof u === "string" ? u.trim() : ""))
+    .filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
+
+  if (candidates.length === 0) return;
+
+  // 1. Si une source est un data: URI, téléchargement Blob instantané sans appel réseau
+  const dataCandidate = candidates.find((c) => c.startsWith("data:"));
+  if (dataCandidate) {
+    const blob = decodeDataUriToBlob(dataCandidate);
+    if (blob) {
+      triggerBlobDownload(blob, safeName);
+      return;
+    }
+  }
+
+  // 2. Téléchargement via fetch -> Blob -> ObjectURL (fiable sur tous navigateurs, même cross-origin)
+  for (const candidate of candidates) {
+    const isBackendDownload = candidate.includes("/api/download?");
+    if (!isBackendDownload && !isSafeHref(candidate)) continue;
+
+    try {
+      const res = await fetch(candidate, { method: "GET" });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) {
+          triggerBlobDownload(blob, safeName);
+          return;
+        }
+      }
+    } catch {
+      // Essayer la source suivante ou le repli natif ci-dessous
+    }
+  }
+
+  // 3. Repli natif : iframe invisible pour /api/download (Content-Disposition: attachment) ou lien <a>
+  const primary = candidates[0];
+  if (primary.includes("/api/download?")) {
+    const iframe = document.createElement("iframe");
+    iframe.style.display = "none";
+    iframe.src = primary;
+    document.body.appendChild(iframe);
+    window.setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 30000);
+    return;
+  }
+
+  if (isSafeHref(primary)) {
+    const a = document.createElement("a");
+    a.href = primary;
+    a.download = safeName;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
 }
 
 const DRAFT_STORAGE_KEY = "joyu_checkout_draft_v1";
@@ -511,43 +553,86 @@ function PaiementPageContent() {
         : { stripePaymentIntentId: transactionId };
 
     // Collecter tous les produits numériques achetés
+    const findMatchingCatalogProduct = (id: string, title: string) => {
+      const cleanId = id.trim().toLowerCase();
+      const cleanTitle = title.trim().toLowerCase();
+      return catalogItems.find((c) => {
+        const fullTitle = `${c.title} ${c.highlightGold || ""}`
+          .trim()
+          .toLowerCase();
+        return (
+          c.id.trim().toLowerCase() === cleanId ||
+          c.title.trim().toLowerCase() === cleanTitle ||
+          fullTitle === cleanTitle
+        );
+      });
+    };
+
+    const buildDownloadEntry = (
+      title: string,
+      downloadFileName?: string,
+      downloadUrl?: string
+    ): PurchasedDownloadItem | null => {
+      const cleanFileName = downloadFileName?.trim() || "";
+      const cleanDownloadUrl =
+        downloadUrl && isSafeHref(downloadUrl) ? downloadUrl.trim() : "";
+
+      if (!cleanFileName && !cleanDownloadUrl) return null;
+
+      const fileName =
+        cleanFileName ||
+        `${title.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.pdf`;
+      const backendUrl = cleanFileName
+        ? buildBackendDownloadUrl(cleanFileName, refCode)
+        : "";
+
+      // Si downloadUrl est un data: URI, on le privilégie en premier (instantané hors-ligne),
+      // sinon on privilégie /api/download avec downloadUrl en fallback fiable.
+      const primaryUrl = cleanDownloadUrl.startsWith("data:")
+        ? cleanDownloadUrl
+        : backendUrl || cleanDownloadUrl;
+      const fallbackUrl =
+        primaryUrl === backendUrl
+          ? cleanDownloadUrl || undefined
+          : backendUrl || undefined;
+
+      return {
+        title,
+        url: primaryUrl,
+        fallbackUrl,
+        fileName,
+      };
+    };
+
     const allDigitalDownloads: PurchasedDownloadItem[] = [];
     if (!isParticulier) {
       for (const item of summaryItems) {
-        const catalogProduct = catalogItems.find(
-          (c) =>
-            c.id === item.id ||
-            c.title.trim().toLowerCase() === item.title.trim().toLowerCase()
-        );
-        const resolvedUrl = resolveInstantDownloadUrl(
+        const catalogProduct = findMatchingCatalogProduct(item.id, item.title);
+        const entry = buildDownloadEntry(
+          item.title,
           catalogProduct?.downloadFileName,
-          catalogProduct?.downloadUrl,
-          refCode
+          catalogProduct?.downloadUrl
         );
-        if (resolvedUrl) {
-          allDigitalDownloads.push({
-            title: item.title,
-            url: resolvedUrl,
-            fileName:
-              catalogProduct?.downloadFileName ||
-              `${item.title.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.pdf`,
-          });
+        if (entry) {
+          allDigitalDownloads.push(entry);
         }
       }
     }
     if (upsellSelected) {
-      const upsellCatalog = catalogItems.find((c) => c.id === activeUpsell.id);
-      const upsellResolvedUrl = resolveInstantDownloadUrl(
-        upsellCatalog?.downloadFileName,
-        upsellCatalog?.downloadUrl,
-        refCode
+      const upsellTitle = `${activeUpsell.title} ${
+        activeUpsell.highlightGold || ""
+      }`.trim();
+      const upsellCatalog = findMatchingCatalogProduct(
+        activeUpsell.id,
+        upsellTitle
       );
-      if (upsellResolvedUrl) {
-        allDigitalDownloads.push({
-          title: `${activeUpsell.title} ${activeUpsell.highlightGold || ""}`.trim(),
-          url: upsellResolvedUrl,
-          fileName: upsellCatalog?.downloadFileName || "ibook-joyu-science.pdf",
-        });
+      const entry = buildDownloadEntry(
+        upsellTitle,
+        upsellCatalog?.downloadFileName,
+        upsellCatalog?.downloadUrl
+      );
+      if (entry) {
+        allDigitalDownloads.push(entry);
       }
     }
 
@@ -559,9 +644,13 @@ function PaiementPageContent() {
 
     if (instantDownloads.length > 0) {
       instantDownloads.forEach((dl, idx) => {
-        window.setTimeout(() => {
-          triggerDirectDownload(dl.url, dl.fileName);
-        }, idx * 350);
+        if (idx === 0) {
+          void triggerDirectDownload(dl.url, dl.fileName, dl.fallbackUrl);
+        } else {
+          window.setTimeout(() => {
+            void triggerDirectDownload(dl.url, dl.fileName, dl.fallbackUrl);
+          }, idx * 450);
+        }
       });
     }
 
@@ -1241,7 +1330,9 @@ function PaiementPageContent() {
                 <button
                   key={`${dl.title}-${idx}`}
                   type="button"
-                  onClick={() => triggerDirectDownload(dl.url, dl.fileName)}
+                  onClick={() =>
+                    void triggerDirectDownload(dl.url, dl.fileName, dl.fallbackUrl)
+                  }
                   className="w-full inline-flex items-center justify-center gap-2 bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-3 rounded-full transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-[#ead9b5] shrink-0" />
@@ -1935,7 +2026,11 @@ function PaiementPageContent() {
                                 key={`banner-dl-${idx}`}
                                 type="button"
                                 onClick={() =>
-                                  triggerDirectDownload(dl.url, dl.fileName)
+                                  void triggerDirectDownload(
+                                    dl.url,
+                                    dl.fileName,
+                                    dl.fallbackUrl
+                                  )
                                 }
                                 className="inline-flex items-center justify-center gap-2 bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-3 rounded-full transition-colors cursor-pointer"
                               >
