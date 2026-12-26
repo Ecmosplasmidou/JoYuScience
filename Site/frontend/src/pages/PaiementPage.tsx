@@ -24,7 +24,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../lib/firebase";
-import { postApiJson } from "../lib/api";
+import { getApiBaseUrl, postApiJson } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useCart, type CartItem } from "../context/CartContext";
 import { parsePriceNumber, useCatalogProducts } from "../lib/useCatalogProducts";
@@ -127,10 +127,35 @@ interface PaymentPopupState {
   message: string;
   reference?: string;
   downloads?: PurchasedDownloadItem[];
+  accessibleInSpace?: boolean;
+}
+
+function buildBackendDownloadUrl(fileName: string, orderId: string): string {
+  const baseUrl = getApiBaseUrl();
+  return `${baseUrl}/api/download?file=${encodeURIComponent(
+    fileName.trim()
+  )}&order=${encodeURIComponent(orderId)}`;
+}
+
+function resolveInstantDownloadUrl(
+  downloadFileName: string | undefined,
+  downloadUrl: string | undefined,
+  orderId: string
+): string {
+  const cleanFileName = downloadFileName?.trim();
+  if (cleanFileName) {
+    return buildBackendDownloadUrl(cleanFileName, orderId);
+  }
+  if (downloadUrl && isSafeHref(downloadUrl)) {
+    return downloadUrl;
+  }
+  return "";
 }
 
 function triggerDirectDownload(url: string, fileName: string) {
-  if (!url || !isSafeHref(url)) return;
+  if (!url) return;
+  const isBackendDownload = url.includes("/api/download?");
+  if (!isBackendDownload && !isSafeHref(url)) return;
 
   if (url.startsWith("data:")) {
     try {
@@ -160,8 +185,10 @@ function triggerDirectDownload(url: string, fileName: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = fileName || "guide-joyu-science.pdf";
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
+  if (!isBackendDownload) {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -273,6 +300,8 @@ function PaiementPageContent() {
   const [confirmedDownloads, setConfirmedDownloads] = useState<
     PurchasedDownloadItem[]
   >([]);
+  const [confirmedAccessibleInSpace, setConfirmedAccessibleInSpace] =
+    useState(false);
   const [quoteRef, setQuoteRef] = useState<string | null>(null);
   const [popup, setPopup] = useState<PaymentPopupState>({
     open: false,
@@ -481,8 +510,8 @@ function PaiementPageContent() {
         ? { paypalOrderId: transactionId }
         : { stripePaymentIntentId: transactionId };
 
-    // Collecter immédiatement tous les fichiers numériques téléchargeables (y compris pour les clients non connectés)
-    const downloadsList: PurchasedDownloadItem[] = [];
+    // Collecter tous les produits numériques achetés
+    const allDigitalDownloads: PurchasedDownloadItem[] = [];
     if (!isParticulier) {
       for (const item of summaryItems) {
         const catalogProduct = catalogItems.find(
@@ -490,11 +519,15 @@ function PaiementPageContent() {
             c.id === item.id ||
             c.title.trim().toLowerCase() === item.title.trim().toLowerCase()
         );
-        const url = catalogProduct?.downloadUrl || "";
-        if (url && isSafeHref(url)) {
-          downloadsList.push({
+        const resolvedUrl = resolveInstantDownloadUrl(
+          catalogProduct?.downloadFileName,
+          catalogProduct?.downloadUrl,
+          refCode
+        );
+        if (resolvedUrl) {
+          allDigitalDownloads.push({
             title: item.title,
-            url,
+            url: resolvedUrl,
             fileName:
               catalogProduct?.downloadFileName ||
               `${item.title.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.pdf`,
@@ -504,18 +537,37 @@ function PaiementPageContent() {
     }
     if (upsellSelected) {
       const upsellCatalog = catalogItems.find((c) => c.id === activeUpsell.id);
-      const upsellUrl = upsellCatalog?.downloadUrl || "";
-      if (upsellUrl && isSafeHref(upsellUrl)) {
-        downloadsList.push({
+      const upsellResolvedUrl = resolveInstantDownloadUrl(
+        upsellCatalog?.downloadFileName,
+        upsellCatalog?.downloadUrl,
+        refCode
+      );
+      if (upsellResolvedUrl) {
+        allDigitalDownloads.push({
           title: `${activeUpsell.title} ${activeUpsell.highlightGold || ""}`.trim(),
-          url: upsellUrl,
+          url: upsellResolvedUrl,
           fileName: upsellCatalog?.downloadFileName || "ibook-joyu-science.pdf",
         });
       }
     }
 
+    const hasPersonalSpace = Boolean(user);
+    // Sans espace client : téléchargement instantané automatique + bouton de secours
+    // Avec espace client : produit accessible directement depuis l'espace utilisateur
+    const instantDownloads = hasPersonalSpace ? [] : allDigitalDownloads;
+    const accessibleInSpace = hasPersonalSpace && allDigitalDownloads.length > 0;
+
+    if (instantDownloads.length > 0) {
+      instantDownloads.forEach((dl, idx) => {
+        window.setTimeout(() => {
+          triggerDirectDownload(dl.url, dl.fileName);
+        }, idx * 350);
+      });
+    }
+
     // Afficher immédiatement la popup de confirmation (sans attendre la latence de l'envoi d'e-mail)
-    setConfirmedDownloads(downloadsList);
+    setConfirmedDownloads(instantDownloads);
+    setConfirmedAccessibleInSpace(accessibleInSpace);
     setConfirmed(true);
     setPopup({
       open: true,
@@ -531,7 +583,8 @@ function PaiementPageContent() {
           ? ` Un e-mail de confirmation est envoyé à ${resolvedRecipientEmail}.`
           : ""
       }`,
-      downloads: downloadsList,
+      downloads: instantDownloads,
+      accessibleInSpace,
     });
 
     if (isParticulier && draft && user) {
@@ -1179,8 +1232,11 @@ function PaiementPageContent() {
           {isSuccess && popup.downloads && popup.downloads.length > 0 && (
             <div className="bg-[#faf8f3] border border-[#dcd5c5] rounded-2xl p-4 space-y-2.5">
               <span className="block text-xs font-bold uppercase tracking-wider text-[#96763f]">
-                Téléchargement immédiat
+                Téléchargement lancé automatiquement
               </span>
+              <p className="text-xs text-[#5b6963]">
+                Votre téléchargement a démarré instantanément. Si besoin, cliquez ci-dessous pour le relancer :
+              </p>
               {popup.downloads.map((dl, idx) => (
                 <button
                   key={`${dl.title}-${idx}`}
@@ -1192,6 +1248,24 @@ function PaiementPageContent() {
                   <span className="truncate">Télécharger : {dl.title}</span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {isSuccess && popup.accessibleInSpace && (
+            <div className="bg-[#f2f7f4] border border-[#124837]/20 rounded-2xl p-4 space-y-2.5">
+              <span className="block text-xs font-bold uppercase tracking-wider text-[#124837]">
+                Disponible dans votre espace client
+              </span>
+              <p className="text-sm text-[#33403b] leading-relaxed">
+                Votre produit est accessible dès maintenant depuis votre espace utilisateur.
+              </p>
+              <Link
+                to="/mon-espace"
+                onClick={() => setPopup((prev) => ({ ...prev, open: false }))}
+                className="w-full inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-3 rounded-full transition-colors"
+              >
+                Accéder à mon espace &rarr;
+              </Link>
             </div>
           )}
 
@@ -1853,7 +1927,7 @@ function PaiementPageContent() {
                       {confirmedDownloads.length > 0 && (
                         <div className="pt-2 space-y-2">
                           <span className="block text-xs font-bold uppercase tracking-wider text-[#96763f]">
-                            Téléchargez votre produit immédiatement :
+                            Téléchargement lancé automatiquement (relancer si besoin) :
                           </span>
                           <div className="flex flex-col gap-2">
                             {confirmedDownloads.map((dl, idx) => (
@@ -1870,6 +1944,20 @@ function PaiementPageContent() {
                               </button>
                             ))}
                           </div>
+                        </div>
+                      )}
+
+                      {confirmedAccessibleInSpace && (
+                        <div className="pt-2 space-y-2">
+                          <span className="block text-xs font-bold uppercase tracking-wider text-[#124837]">
+                            Votre produit est disponible dans votre espace utilisateur :
+                          </span>
+                          <Link
+                            to="/mon-espace"
+                            className="inline-flex items-center justify-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm px-5 py-3 rounded-full transition-colors"
+                          >
+                            Accéder à mon espace &rarr;
+                          </Link>
                         </div>
                       )}
                     </div>
