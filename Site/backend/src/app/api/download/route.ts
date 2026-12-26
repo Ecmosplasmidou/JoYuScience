@@ -156,7 +156,12 @@ export async function GET(req: Request) {
       }
 
       // 1c. URL distante (ex: Firebase Storage) -> proxy en téléchargement direct
-      if (/^https?:\/\//i.test(downloadUrl)) {
+      // Ne jamais rediriger ou proxifier vers localhost/127.0.0.1 en production
+      const isLocalhostUrl =
+        /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?\//i.test(
+          downloadUrl
+        );
+      if (/^https?:\/\//i.test(downloadUrl) && !isLocalhostUrl) {
         try {
           const upstream = await fetch(downloadUrl);
           if (upstream.ok) {

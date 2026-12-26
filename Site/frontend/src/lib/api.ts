@@ -1,5 +1,10 @@
+const DEFAULT_PROD_API_URL = "https://joyuscience.onrender.com";
+
 export function getApiBaseUrl(): string {
-  const raw = (import.meta.env.VITE_API_URL || "http://localhost:3000").trim();
+  const defaultUrl = import.meta.env.DEV
+    ? "http://localhost:3000"
+    : DEFAULT_PROD_API_URL;
+  const raw = (import.meta.env.VITE_API_URL || defaultUrl).trim();
   const withoutTrailingSlash = raw.replace(/\/+$/, "");
 
   // En développement local, si l'API pointe vers localhost:3000, utiliser le proxy Vite (/api)
@@ -11,6 +16,16 @@ export function getApiBaseUrl(): string {
     return "";
   }
 
+  // En production, ne jamais pointer vers localhost / 127.0.0.1
+  if (
+    !import.meta.env.DEV &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(
+      withoutTrailingSlash
+    )
+  ) {
+    return DEFAULT_PROD_API_URL;
+  }
+
   if (/^https?:\/\//i.test(withoutTrailingSlash)) {
     return withoutTrailingSlash;
   }
@@ -20,6 +35,29 @@ export function getApiBaseUrl(): string {
     withoutTrailingSlash.startsWith("127.0.0.1");
 
   return `${isLocal ? "http" : "https"}://${withoutTrailingSlash}`;
+}
+
+/**
+ * Réécrit toute URL /api/... enregistrée avec localhost/127.0.0.1/0.0.0.0
+ * vers l'URL publique du backend en production.
+ */
+export function normalizeBackendUrl(rawUrl: string | undefined | null): string {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+
+  const localApiMatch = trimmed.match(
+    /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(\/api\/.*)$/i
+  );
+  if (localApiMatch && localApiMatch[1]) {
+    return `${getApiBaseUrl()}${localApiMatch[1]}`;
+  }
+
+  if (trimmed.startsWith("/api/")) {
+    return `${getApiBaseUrl()}${trimmed}`;
+  }
+
+  return trimmed;
 }
 
 export async function postApiJson<T = Record<string, unknown>>(
@@ -97,7 +135,7 @@ export async function uploadMediaFile(
     }
 
     return {
-      url: String(data.url),
+      url: normalizeBackendUrl(String(data.url)),
       fileName: String(data.fileName || file.name),
     };
   } catch (err: unknown) {

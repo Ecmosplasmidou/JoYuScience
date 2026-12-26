@@ -28,6 +28,32 @@ export async function OPTIONS(req: Request) {
   });
 }
 
+function resolvePublicOrigin(req: Request): string {
+  const envUrl =
+    process.env.BACKEND_PUBLIC_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_URL?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, "");
+  }
+
+  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto =
+    req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  if (forwardedHost && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(forwardedHost)) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+
+  const requestOrigin = new URL(req.url).origin;
+  if (
+    process.env.NODE_ENV === "production" &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(requestOrigin)
+  ) {
+    return "https://joyuscience.onrender.com";
+  }
+
+  return requestOrigin;
+}
+
 export async function POST(req: Request) {
   const origin = req.headers.get("origin");
   const corsHeaders = getCorsHeaders(origin);
@@ -79,9 +105,9 @@ export async function POST(req: Request) {
     const arrayBuffer = await file.arrayBuffer();
     await writeFile(fullPath, Buffer.from(arrayBuffer));
 
-    const requestUrl = new URL(req.url);
+    const publicOrigin = resolvePublicOrigin(req);
     const publicPath = `/api/media/${encodeURIComponent(storedName)}`;
-    const absoluteUrl = `${requestUrl.origin}${publicPath}`;
+    const absoluteUrl = `${publicOrigin}${publicPath}`;
 
     return NextResponse.json(
       {

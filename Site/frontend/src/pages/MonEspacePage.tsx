@@ -17,6 +17,7 @@ import {
   useCatalogProducts,
   type EnrichedCatalogItem,
 } from "../lib/useCatalogProducts";
+import { getApiBaseUrl, normalizeBackendUrl } from "../lib/api";
 import { isSafeHref } from "../lib/validation";
 
 type OrderPeriodFilter = "all" | "30d" | "3m" | "year";
@@ -338,19 +339,34 @@ export function MonEspacePage() {
       .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
       .map((p) => {
         const catalogMatch = findMatchingCatalogItem(p, allItems);
-        const resolvedDownloadUrl =
-          (catalogMatch?.downloadUrl && isSafeHref(catalogMatch.downloadUrl)
-            ? catalogMatch.downloadUrl
-            : "") ||
-          (typeof p.downloadUrl === "string" &&
-          p.downloadUrl !== "/boutique" &&
-          isSafeHref(p.downloadUrl)
+        const normalizedCatalogUrl = normalizeBackendUrl(
+          catalogMatch?.downloadUrl
+        );
+        const normalizedPurchaseUrl = normalizeBackendUrl(
+          typeof p.downloadUrl === "string" && p.downloadUrl !== "/boutique"
             ? p.downloadUrl
-            : "");
-
+            : ""
+        );
         const resolvedFileName =
           catalogMatch?.downloadFileName ||
           (typeof p.downloadFileName === "string" ? p.downloadFileName : "") ||
+          "";
+
+        const resolvedDownloadUrl =
+          (normalizedCatalogUrl && isSafeHref(normalizedCatalogUrl)
+            ? normalizedCatalogUrl
+            : "") ||
+          (normalizedPurchaseUrl && isSafeHref(normalizedPurchaseUrl)
+            ? normalizedPurchaseUrl
+            : "") ||
+          (resolvedFileName
+            ? `${getApiBaseUrl()}/api/download?file=${encodeURIComponent(
+                resolvedFileName
+              )}&order=${encodeURIComponent(String(p.reference || p.id || ""))}`
+            : "");
+
+        const displayFileName =
+          resolvedFileName ||
           `${String(catalogMatch?.id || p.productId || "guide-joyu")}.pdf`;
 
         const titleLow = String(p.productTitle || "").toLowerCase();
@@ -368,7 +384,7 @@ export function MonEspacePage() {
           _catalogMatch: catalogMatch,
           _isDigital: isDigital,
           _downloadUrl: resolvedDownloadUrl,
-          _downloadFileName: resolvedFileName,
+          _downloadFileName: displayFileName,
         } as Record<string, any> & {
           _catalogMatch: EnrichedCatalogItem | undefined;
           _isDigital: boolean;

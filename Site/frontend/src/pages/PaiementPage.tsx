@@ -24,7 +24,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../lib/firebase";
-import { getApiBaseUrl, postApiJson } from "../lib/api";
+import { getApiBaseUrl, normalizeBackendUrl, postApiJson } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useCart, type CartItem } from "../context/CartContext";
 import { parsePriceNumber, useCatalogProducts } from "../lib/useCatalogProducts";
@@ -574,8 +574,11 @@ function PaiementPageContent() {
       downloadUrl?: string
     ): PurchasedDownloadItem | null => {
       const cleanFileName = downloadFileName?.trim() || "";
+      const normalizedDownloadUrl = normalizeBackendUrl(downloadUrl);
       const cleanDownloadUrl =
-        downloadUrl && isSafeHref(downloadUrl) ? downloadUrl.trim() : "";
+        normalizedDownloadUrl && isSafeHref(normalizedDownloadUrl)
+          ? normalizedDownloadUrl
+          : "";
 
       if (!cleanFileName && !cleanDownloadUrl) return null;
 
