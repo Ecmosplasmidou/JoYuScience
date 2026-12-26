@@ -8,7 +8,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function getFromEmail(): string {
   return (
     process.env.RESEND_FROM_EMAIL?.trim() ||
-    "JoYu Science <onboarding@resend.dev>"
+    "JoYu Science <contact@joyuscience.com>"
   );
 }
 

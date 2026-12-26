@@ -13,7 +13,7 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM_EMAIL
-        value: JoYu Science <onboarding@resend.dev>
+        value: JoYu Science <contact@joyuscience.com>
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: ALLOWED_ORIGIN
