@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { VennDiagramSvg } from "../components/sections/VennDiagramSvg";
+import { Building2, CalendarCheck, Check, Sparkles } from "lucide-react";
 import { BookingWidget } from "../components/sections/BookingWidget";
+import { CompactMethodeSection } from "../components/sections/CompactMethodeSection";
 import { AnimatedCounter } from "../components/sections/AnimatedCounter";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -31,6 +32,20 @@ const FLAGSHIP_IDS_PARTICULIER_ONLY = [
   "breathwork-individuel",
   "accompagnement-nutritionnel",
   "ibook-joy-food",
+];
+
+const PARTICULIERS_HIGHLIGHTS = [
+  "Coaching individuel & séance découverte",
+  "Breathwork & régulation nerveuse",
+  "Retraites immersives de 7 jours",
+  "Nutrition vivante & guides Joy Food®",
+];
+
+const ENTREPRISES_HIGHLIGHTS = [
+  "Formations Management 3.0 & Leadership",
+  "Coaching dirigeants & CODIR",
+  "Team Building & séminaires sur mesure",
+  "Prévention du stress, QVT & conférences",
 ];
 
 const TESTIMONIALS = [
@@ -84,189 +99,198 @@ export function HomePage() {
 
   return (
     <div>
-      {/* 1. HERO ÉDITORIAL */}
-      <section className="relative w-full min-h-[560px] lg:min-h-[640px] flex items-center justify-center text-center overflow-hidden py-16 md:py-24">
+      {/* 1. HERO VISUEL ÉPURÉ : MARQUE FORTE + PHRASE COURTE */}
+      <section className="relative w-full min-h-[460px] sm:min-h-[540px] lg:min-h-[600px] flex items-center justify-center text-center overflow-hidden py-16 md:py-24">
         <img
           src="/assets/accueil/Hero_accueil.jpg"
           alt="Échange serein en terrasse ouverte sur la nature"
           className="absolute inset-0 w-full h-full object-cover object-[center_25%]"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0b291f]/55 via-[#124837]/60 to-[#0b291f]/75" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0b291f]/45 via-[#124837]/55 to-[#0b291f]/75" />
 
-        <div className="relative z-10 max-w-[860px] mx-auto px-5 md:px-8 text-white">
-          <p className="inline-block text-xs md:text-[13px] font-semibold tracking-[0.16em] uppercase text-[#ead9b5] mb-5">
+        <div className="relative z-10 max-w-[820px] mx-auto px-5 md:px-8 text-white">
+          <p className="inline-block text-[11px] sm:text-[13px] font-semibold tracking-[0.2em] uppercase text-[#ead9b5] mb-4">
             Neurosciences &nbsp;&bull;&nbsp; Leadership &nbsp;&bull;&nbsp; Corps &nbsp;&bull;&nbsp; Esprit
           </p>
 
-          <h1 className="font-heading text-3xl sm:text-4xl lg:text-[2.75rem] font-medium leading-[1.18] text-white mb-6">
-            Développer ses capacités et son leadership personnel pour plus de sérénité, de cohésion et de performance durable.
+          <h1 className="font-heading text-5xl sm:text-6xl lg:text-[5rem] font-medium leading-[1.05] tracking-tight text-white mb-4 sm:mb-5 drop-shadow-[0_2px_18px_rgba(0,0,0,0.28)]">
+            JoYu <span className="text-[#ead9b5]">Science</span>
           </h1>
 
-          <p className="text-base sm:text-lg text-white/90 max-w-[700px] mx-auto mb-10 leading-relaxed">
-            Face à l’accélération du monde, à la pression et à la perte de repères, renforcez vos ressources intérieures pour mieux vivre, décider et coopérer.
+          <p className="text-lg sm:text-xl lg:text-[1.4rem] font-medium text-white/95 max-w-[600px] mx-auto mb-8 sm:mb-10 leading-snug">
+            Développez votre potentiel.<br></br> 
+            Transformez votre quotidien.
           </p>
 
-          <div className="flex flex-col sm:flex-row justify-center gap-4 max-w-[320px] sm:max-w-none mx-auto">
+          <div className="flex flex-col sm:flex-row justify-center gap-3.5 max-w-[300px] sm:max-w-none mx-auto">
             <Link
               to="/particuliers"
-              className="min-w-[230px] px-8 py-4 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-base border border-[#bfa36f] shadow-lg transition-colors"
+              className="min-w-[230px] px-7 py-3.5 sm:py-4 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-base border border-[#bfa36f] shadow-lg transition-colors"
             >
-              Espace Particuliers &rarr;
+              Services Particuliers &rarr;
             </Link>
             {!isParticulierRole && (
               <Link
                 to="/entreprises"
-                className="min-w-[230px] px-8 py-4 rounded-full bg-white/95 hover:bg-white text-[#463256] font-semibold text-base shadow-lg transition-colors"
+                className="min-w-[230px] px-7 py-3.5 sm:py-4 rounded-full bg-[#463256] hover:bg-[#332340] text-white font-semibold text-base border border-white/30 shadow-lg transition-colors"
               >
-                Solutions Entreprises &rarr;
+                Services Entreprises &rarr;
               </Link>
             )}
           </div>
         </div>
       </section>
 
-      {/* 2. ORIENTATION RAPIDE : DEUX UNIVERS CLAIRS */}
-      <section className="py-14 md:py-20">
+      {/* 1B. ARGUMENTAIRE ÉDITORIAL SOUS LE VISUEL */}
+      <section className="bg-[#faf8f3] border-b border-[#e4ded0] py-9 sm:py-12">
+        <div className="max-w-[880px] mx-auto px-5 md:px-8 text-center">
+          <h2 className="font-heading text-xl sm:text-2xl lg:text-[1.85rem] font-medium leading-snug text-[#124837] mb-3">
+            Développer ses capacités et son leadership personnel pour plus de sérénité, de cohésion et de performance durable.
+          </h2>
+          <p className="text-[15px] sm:text-base text-[#33403b] max-w-[720px] mx-auto leading-relaxed">
+            Face à l’accélération du monde, à la pression et à la perte de repères, renforcez vos ressources intérieures pour mieux vivre, décider et coopérer.
+          </p>
+        </div>
+      </section>
+
+      {/* 2. SERVICES PARTICULIERS (VERT) & SERVICES ENTREPRISES (VIOLET) */}
+      <section className="py-10 sm:py-16">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white border border-[#e4ded0] rounded-[24px] p-7 sm:p-9 flex flex-col justify-between shadow-[0_6px_26px_rgba(24,34,30,0.04)]">
+          <div className="text-center max-w-[680px] mx-auto mb-7 sm:mb-10">
+            <span className="block text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-1.5">
+              Deux univers dédiés
+            </span>
+            <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#18221e]">
+              Choisissez votre espace d’accompagnement
+            </h2>
+          </div>
+
+          <div
+            className={`grid grid-cols-1 ${
+              isParticulierRole ? "max-w-[680px] mx-auto" : "md:grid-cols-2"
+            } gap-5 sm:gap-7`}
+          >
+            {/* CARTE VERT AFFIRMÉ — SERVICES PARTICULIERS */}
+            <article className="rounded-[24px] overflow-hidden border-2 border-[#124837]/25 bg-[#f2f7f4] shadow-[0_10px_30px_rgba(18,72,55,0.08)] flex flex-col justify-between">
               <div>
-                <span className="block text-xs font-semibold tracking-[0.16em] uppercase text-[#96763f] mb-2">
-                  Pour vous-même
-                </span>
-                <h2 className="font-heading text-2xl sm:text-[1.75rem] font-medium text-[#124837] mb-3">
-                  Accompagnements Particuliers
-                </h2>
-                <p className="text-[15px] sm:text-base text-[#33403b] leading-relaxed mb-6">
-                  Séances individuelles de coaching, breathwork, retraites régénérantes de 7 jours et guides pratiques d’alimentation vivante Joy Food®.
-                </p>
+                <div className="bg-gradient-to-r from-[#124837] to-[#0d3a2c] px-6 py-5 sm:px-8 sm:py-6 text-white">
+                  <div className="flex items-center justify-between gap-3 mb-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] uppercase text-[#ead9b5]">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Pour vous-même
+                    </span>
+                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/15 text-white">
+                      Présentiel &amp; Visio
+                    </span>
+                  </div>
+                  <h3 className="font-heading text-2xl sm:text-[1.8rem] font-medium text-white leading-tight">
+                    Services Particuliers
+                  </h3>
+                </div>
+
+                <div className="p-5 sm:p-7">
+                  <ul className="grid grid-cols-1 gap-2.5 mb-5">
+                    {PARTICULIERS_HIGHLIGHTS.map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-center gap-2.5 bg-white/90 border border-[#124837]/12 rounded-xl px-3.5 py-2.5 text-sm sm:text-[15px] font-medium text-[#18221e]"
+                      >
+                        <span className="w-5 h-5 rounded-full bg-[#124837] text-white inline-flex items-center justify-center shrink-0">
+                          <Check className="w-3 h-3" strokeWidth={3} />
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
-              <div>
+
+              <div className="px-5 pb-6 sm:px-7 sm:pb-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <a
+                  href="#reservation-accueil"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-sm transition-colors text-center"
+                >
+                  <CalendarCheck className="w-4 h-4" />
+                  Réserver une séance
+                </a>
                 <Link
                   to="/particuliers"
-                  className="inline-flex items-center text-[15px] font-semibold text-[#124837] hover:text-[#96763f] transition-colors"
+                  className="inline-flex items-center justify-center px-5 py-3 rounded-full bg-white hover:bg-[#e8f1ec] text-[#124837] border border-[#124837]/30 font-semibold text-sm transition-colors text-center"
                 >
-                  Découvrir le parcours Particuliers &rarr;
+                  Voir les prestations &rarr;
                 </Link>
               </div>
-            </div>
+            </article>
 
-            <div className="bg-[#f8f6fb] border border-[#e2d9ea] rounded-[24px] p-7 sm:p-9 flex flex-col justify-between shadow-[0_6px_26px_rgba(70,50,86,0.04)]">
-              <div>
-                <span className="block text-xs font-semibold tracking-[0.16em] uppercase text-[#463256] mb-2">
-                  Pour votre organisation
-                </span>
-                <h2 className="font-heading text-2xl sm:text-[1.75rem] font-medium text-[#463256] mb-3">
-                  Solutions Entreprises &amp; Équipes
-                </h2>
-                <p className="text-[15px] sm:text-base text-[#33403b] leading-relaxed mb-6">
-                  Formations au management 3.0, prévention du stress, journées de cohésion, conférences et séminaires sur mesure pour dirigeants, RH et équipes.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-5">
-                <Link
-                  to="/entreprises"
-                  className="inline-flex items-center text-[15px] font-semibold text-[#463256] hover:text-[#96763f] transition-colors"
-                >
-                  Explorer nos programmes B2B &rarr;
-                </Link>
-                <Link
-                  to="/demande-devis"
-                  className="inline-flex items-center text-sm font-semibold px-4 py-2 rounded-full bg-[#463256] hover:bg-[#332340] text-white transition-colors"
-                >
-                  Demander un devis
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. LA MÉTHODE JOYU SCIENCE */}
-      <section className="py-12 md:py-18">
-        <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="bg-[#f5f1e8] border border-[#e4ded0] rounded-[28px] p-7 sm:p-11">
-            <div className="max-w-[760px] mx-auto text-center mb-10">
-              <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-2.5">
-                Approche intégrative
-              </span>
-              <h2 className="font-heading text-2xl sm:text-3xl md:text-[2.15rem] font-medium text-[#124837] mb-3.5">
-                La méthode JoYu Science
-              </h2>
-              <p className="text-[15px] sm:text-base text-[#33403b] leading-relaxed">
-                Et si le changement commençait de l’intérieur ? Face à la surcharge mentale, aux tensions relationnelles ou au désengagement, notre méthode relie clarté cognitive, régulation corporelle et qualité des interactions.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-[0.95fr_1.45fr] gap-10 items-center">
-              <VennDiagramSvg />
-
-              <div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-white border border-[#e4ded0] rounded-[20px] p-6">
-                    <span className="block font-heading text-2xl text-[#96763f] mb-2">
-                      01
-                    </span>
-                    <h3 className="font-heading text-lg font-semibold text-[#18221e] mb-2">
-                      Discerner
+            {/* CARTE VIOLET AFFIRMÉ — SERVICES ENTREPRISES */}
+            {!isParticulierRole && (
+              <article className="rounded-[24px] overflow-hidden border-2 border-[#463256]/25 bg-[#f6f2fa] shadow-[0_10px_30px_rgba(70,50,86,0.09)] flex flex-col justify-between">
+                <div>
+                  <div className="bg-gradient-to-r from-[#463256] to-[#312040] px-6 py-5 sm:px-8 sm:py-6 text-white">
+                    <div className="flex items-center justify-between gap-3 mb-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] uppercase text-[#ead9b5]">
+                        <Building2 className="w-3.5 h-3.5" />
+                        Pour votre organisation
+                      </span>
+                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/15 text-white">
+                        Sur mesure &bull; B2B
+                      </span>
+                    </div>
+                    <h3 className="font-heading text-2xl sm:text-[1.8rem] font-medium text-white leading-tight">
+                      Services Entreprises
                     </h3>
-                    <p className="text-sm text-[#33403b] leading-relaxed">
-                      Affiner ses perceptions, prendre du recul et retrouver sa lucidité face à la pression.
-                    </p>
                   </div>
 
-                  <div className="bg-white border border-[#e4ded0] rounded-[20px] p-6">
-                    <span className="block font-heading text-2xl text-[#96763f] mb-2">
-                      02
-                    </span>
-                    <h3 className="font-heading text-lg font-semibold text-[#18221e] mb-2">
-                      Aligner &amp; Ancrer
-                    </h3>
-                    <p className="text-sm text-[#33403b] leading-relaxed">
-                      Mobiliser ses ressources neurocorporelles pour apaiser durablement la surcharge mentale.
-                    </p>
-                  </div>
-
-                  <div className="bg-white border border-[#e4ded0] rounded-[20px] p-6">
-                    <span className="block font-heading text-2xl text-[#96763f] mb-2">
-                      03
-                    </span>
-                    <h3 className="font-heading text-lg font-semibold text-[#18221e] mb-2">
-                      Transformer
-                    </h3>
-                    <p className="text-sm text-[#33403b] leading-relaxed">
-                      Développer son leadership personnel et instaurer des relations fluides et constructives.
-                    </p>
+                  <div className="p-5 sm:p-7">
+                    <ul className="grid grid-cols-1 gap-2.5 mb-5">
+                      {ENTREPRISES_HIGHLIGHTS.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-center gap-2.5 bg-white/90 border border-[#463256]/12 rounded-xl px-3.5 py-2.5 text-sm sm:text-[15px] font-medium text-[#18221e]"
+                        >
+                          <span className="w-5 h-5 rounded-full bg-[#463256] text-white inline-flex items-center justify-center shrink-0">
+                            <Check className="w-3 h-3" strokeWidth={3} />
+                          </span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
 
-                <div className="mt-8 flex justify-center md:justify-start">
+                <div className="px-5 pb-6 sm:px-7 sm:pb-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <Link
-                    to="/methode"
-                    className="inline-flex items-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full transition-colors"
+                    to="/demande-devis"
+                    className="inline-flex items-center justify-center px-5 py-3 rounded-full bg-[#463256] hover:bg-[#332340] text-white font-semibold text-sm transition-colors text-center"
                   >
-                    Comprendre la méthode en détail &rarr;
+                    Demander un devis &rarr;
+                  </Link>
+                  <Link
+                    to="/entreprises"
+                    className="inline-flex items-center justify-center px-5 py-3 rounded-full bg-white hover:bg-[#ede6f4] text-[#463256] border border-[#463256]/30 font-semibold text-sm transition-colors text-center"
+                  >
+                    Voir les programmes &rarr;
                   </Link>
                 </div>
-              </div>
-            </div>
+              </article>
+            )}
           </div>
         </div>
       </section>
 
-      {/* 4. SÉLECTION D'ACCOMPAGNEMENTS PHARES (GRILLE LISIBLE) */}
-      <section className="py-14 md:py-20">
+      {/* 3. SÉLECTION DE PRESTATIONS PHARES */}
+      <section className="py-10 sm:py-14 bg-[#faf8f3]/70 border-y border-[#e4ded0]">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7 sm:mb-9">
             <div>
-              <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-2">
-                Sélection essentielle
+              <span className="block text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-1.5">
+                Prestations phares
               </span>
-              <h2 className="font-heading text-2xl sm:text-3xl md:text-[2.15rem] font-medium text-[#124837]">
-                Nos accompagnements &amp; éditions phares
+              <h2 className="font-heading text-2xl sm:text-3xl md:text-[2.1rem] font-medium text-[#124837]">
+                Nos accompagnements &amp; éditions essentiels
               </h2>
-              <p className="text-[15px] text-[#5b6963] mt-1.5 max-w-[620px]">
-                Cliquez sur une prestation pour consulter sa présentation complète, son déroulé et ses modalités avant de réserver.
+              <p className="text-sm sm:text-[15px] text-[#5b6963] mt-1 max-w-[620px]">
+                Sélectionnez une prestation pour découvrir son déroulé, son tarif et réserver votre créneau.
               </p>
             </div>
 
@@ -279,7 +303,7 @@ export function HomePage() {
           </div>
 
           {loadingProducts && featuredOffers.length === 0 ? (
-            <div className="py-14 text-center text-[15px] text-[#5b6963]">
+            <div className="py-12 text-center text-[15px] text-[#5b6963]">
               Chargement des accompagnements...
             </div>
           ) : (
@@ -292,38 +316,42 @@ export function HomePage() {
                   <Link
                     key={item.id}
                     to={getProductDetailUrl(item)}
-                    className="group w-[300px] sm:w-[340px] lg:w-[368px] shrink-0 snap-start bg-white border border-[#e4ded0] hover:border-[#bfa36f] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_32px_rgba(24,34,30,0.08)] transition-all"
+                    className={`group w-[285px] sm:w-[340px] lg:w-[368px] shrink-0 snap-start bg-white rounded-[22px] overflow-hidden flex flex-col justify-between transition-all shadow-[0_6px_22px_rgba(24,34,30,0.04)] hover:shadow-[0_12px_30px_rgba(24,34,30,0.09)] border-2 ${
+                      isB2B
+                        ? "border-[#463256]/20 hover:border-[#463256]/60"
+                        : "border-[#124837]/15 hover:border-[#124837]/55"
+                    }`}
                   >
                     <div>
-                      <div className="relative w-full h-48 overflow-hidden bg-[#f5f1e8]">
+                      <div className="relative w-full h-44 sm:h-48 overflow-hidden bg-[#f5f1e8]">
                         <img
                           src={item.image}
                           alt={item.title}
                           className="w-full h-full object-cover object-[center_25%] transition-transform duration-500 group-hover:scale-105"
                         />
                         <span
-                          className={`absolute top-3.5 left-3.5 text-xs font-semibold px-3 py-1 rounded-full ${
+                          className={`absolute top-3 left-3 text-xs font-semibold px-3 py-1 rounded-full ${
                             isB2B
-                              ? "bg-[#463256]/95 text-white"
+                              ? "bg-[#463256] text-white"
                               : standalone
                               ? "bg-[#fcfbf8]/95 text-[#18221e] border border-[#dcd5c5]"
-                              : "bg-[#124837]/95 text-white"
+                              : "bg-[#124837] text-white"
                           }`}
                         >
                           {isB2B
-                            ? "Entreprise • Sur devis"
+                            ? "Services Entreprises"
                             : standalone
-                            ? "Guide numérique • Sans compte"
+                            ? "Guide numérique"
                             : item.duration
-                            ? item.duration.replace("*", "")
-                            : "Particuliers"}
+                            ? `Particuliers • ${item.duration.replace("*", "")}`
+                            : "Services Particuliers"}
                         </span>
                       </div>
 
-                      <div className="p-6 pb-4">
+                      <div className="p-5 pb-3.5">
                         {item.sectionTitle && (
                           <span
-                            className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${
+                            className={`block text-[11px] font-semibold uppercase tracking-wider mb-1 ${
                               isB2B ? "text-[#463256]" : "text-[#96763f]"
                             }`}
                           >
@@ -331,19 +359,25 @@ export function HomePage() {
                           </span>
                         )}
                         <h3
-                          className={`font-heading text-xl font-medium mb-2.5 leading-snug ${
+                          className={`font-heading text-lg sm:text-xl font-medium mb-2 leading-snug ${
                             isB2B ? "text-[#463256]" : "text-[#124837]"
                           }`}
                         >
                           {renderTitleWithGold(item.title, item.highlightGold)}
                         </h3>
-                        <p className="text-[15px] text-[#33403b] leading-relaxed line-clamp-3">
+                        <p className="text-sm text-[#33403b] leading-relaxed line-clamp-2 sm:line-clamp-3">
                           {item.description}
                         </p>
                       </div>
                     </div>
 
-                    <div className="px-6 py-4 border-t border-[#efeae0] flex items-center justify-between gap-3 bg-[#faf8f3]/60">
+                    <div
+                      className={`px-5 py-3.5 border-t flex items-center justify-between gap-3 ${
+                        isB2B
+                          ? "border-[#e6ddf0] bg-[#f8f5fc]"
+                          : "border-[#e4eee9] bg-[#f4f9f6]"
+                      }`}
+                    >
                       <div>
                         <span
                           className={`font-heading text-lg font-semibold ${
@@ -363,7 +397,7 @@ export function HomePage() {
                           isB2B ? "text-[#463256]" : "text-[#124837]"
                         } group-hover:translate-x-0.5 transition-transform`}
                       >
-                        Découvrir &rarr;
+                        {isB2B ? "Voir & Devis →" : "Découvrir →"}
                       </span>
                     </div>
                   </Link>
@@ -371,15 +405,48 @@ export function HomePage() {
               })}
             </HorizontalProductScroller>
           )}
+
+          {/* 4. RÉSERVATION EN DIRECT & DEVIS DIRECTEMENT SOUS LES PRESTATIONS */}
+          <div id="reservation-accueil" className="mt-8 sm:mt-10 scroll-mt-24 space-y-4">
+            <BookingWidget
+              variant="green"
+              eyebrow="Réservation rapide • Particuliers"
+              title="Réserver votre séance en ligne"
+              subtitle="Sélectionnez un jour ouvert pour consulter les créneaux disponibles."
+              ctaLabel="Réserver ce créneau →"
+            />
+
+            {!isParticulierRole && (
+              <div className="bg-gradient-to-r from-[#463256] to-[#312040] border border-[#bfa36f]/40 rounded-[22px] px-6 py-5 sm:px-8 sm:py-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_28px_rgba(70,50,86,0.16)]">
+                <div>
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-[#ead9b5] mb-1">
+                    Services Entreprises &bull; Sur mesure
+                  </span>
+                  <p className="font-heading text-lg sm:text-xl font-medium text-white leading-snug">
+                    Un projet pour vos dirigeants, managers ou équipes ?
+                  </p>
+                </div>
+                <Link
+                  to="/demande-devis"
+                  className="inline-flex items-center justify-center bg-[#ead9b5] hover:bg-white text-[#18221e] font-semibold text-sm sm:text-[15px] px-6 py-3 rounded-full transition-colors shrink-0"
+                >
+                  Demander un devis &rarr;
+                </Link>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
-      {/* 5. L'ACCOMPAGNEMENT CHRISTIE */}
-      <section className="py-12 md:py-18">
+      {/* 5. LA MÉTHODE JOYU SCIENCE (COMPACTE SUR MOBILE + DIAGRAMME AVEC NEUROPLASTICITÉ) */}
+      <CompactMethodeSection />
+
+      {/* 6. L'ACCOMPAGNEMENT CHRISTIE */}
+      <section className="py-10 md:py-16">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <div className="bg-[#faf8f3] border border-[#e4ded0] rounded-[28px] p-7 sm:p-11">
-            <div className="grid grid-cols-1 lg:grid-cols-[0.8fr_1.2fr] gap-9 lg:gap-12 items-center">
-              <div className="w-full h-[290px] sm:h-[370px] rounded-[22px] overflow-hidden">
+          <div className="bg-[#faf8f3] border border-[#e4ded0] rounded-[24px] sm:rounded-[28px] p-6 sm:p-10">
+            <div className="grid grid-cols-1 lg:grid-cols-[0.78fr_1.22fr] gap-7 lg:gap-12 items-center">
+              <div className="w-full h-[250px] sm:h-[360px] rounded-[20px] overflow-hidden">
                 <img
                   src="/assets/Section_Accompagnement_Christie/accueil-apropos.jpg"
                   alt="Christie — Accompagnement JoYu Science"
@@ -388,35 +455,35 @@ export function HomePage() {
               </div>
 
               <div>
-                <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-2">
+                <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-1.5">
                   Expertise &amp; Présence
                 </span>
-                <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#124837] mb-6">
+                <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#124837] mb-5">
                   Un accompagnement humain, rigoureux et sur mesure
                 </h2>
 
-                <ul className="flex flex-col gap-4 text-[15px] sm:text-base text-[#33403b] leading-relaxed">
-                  <li className="flex items-start gap-3.5">
-                    <span className="w-2 h-2 rounded-full bg-[#96763f] shrink-0 mt-2.5" />
+                <ul className="flex flex-col gap-3.5 text-sm sm:text-base text-[#33403b] leading-relaxed">
+                  <li className="flex items-start gap-3">
+                    <span className="w-2 h-2 rounded-full bg-[#96763f] shrink-0 mt-2" />
                     <span>
                       Plus de <strong className="text-[#18221e]">20 ans d’expérience</strong> dans l’accompagnement humain, nourris par le coaching, les neurosciences appliquées, la nutrition vivante et les pratiques neurocorporelles.
                     </span>
                   </li>
-                  <li className="flex items-start gap-3.5">
-                    <span className="w-2 h-2 rounded-full bg-[#96763f] shrink-0 mt-2.5" />
+                  <li className="flex items-start gap-3">
+                    <span className="w-2 h-2 rounded-full bg-[#96763f] shrink-0 mt-2" />
                     <span>
                       Une <strong className="text-[#18221e]">approche intégrative et perspicace</strong>, alliant rigueur méthodologique, intuition et compréhension fine des mécanismes humains.
                     </span>
                   </li>
-                  <li className="flex items-start gap-3.5">
-                    <span className="w-2 h-2 rounded-full bg-[#96763f] shrink-0 mt-2.5" />
+                  <li className="flex items-start gap-3">
+                    <span className="w-2 h-2 rounded-full bg-[#96763f] shrink-0 mt-2" />
                     <span>
                       Une <strong className="text-[#18221e]">écoute authentique</strong>, à La Réunion, à l’Île Maurice ou en visioconférence, pour des évolutions profondes et durables.
                     </span>
                   </li>
                 </ul>
 
-                <div className="mt-7">
+                <div className="mt-6">
                   <Link
                     to="/a-propos"
                     className="inline-flex items-center font-semibold text-[15px] text-[#124837] hover:text-[#96763f] transition-colors"
@@ -430,45 +497,47 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 6. REPÈRES & TÉMOIGNAGES */}
-      <section className="py-12 md:py-18">
-        <div className="max-w-[1200px] mx-auto px-5 md:px-8 space-y-16">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* 7. REPÈRES & TÉMOIGNAGES */}
+      <section className="pt-8 pb-20 md:pt-12 md:pb-24">
+        <div className="max-w-[1200px] mx-auto px-5 md:px-8 space-y-12 sm:space-y-16">
+          <div className="grid grid-cols-3 gap-3 sm:gap-6">
             {[
               {
                 target: 20,
                 label: "Années d’expérience",
-                sub: "Accompagnement individuel & leadership",
+                sub: "Coaching & leadership",
               },
               {
                 target: 1500,
                 label: "Personnes accompagnées",
-                sub: "Séances, retraites & ateliers collectifs",
+                sub: "Séances & retraites",
               },
               {
                 target: 120,
                 label: "Organisations conseillées",
-                sub: "Dirigeants, CODIR, managers & équipes",
+                sub: "Dirigeants & équipes",
               },
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="bg-white border border-[#e4ded0] rounded-[22px] p-8 text-center shadow-[0_4px_20px_rgba(24,34,30,0.03)]"
+                className="bg-white border border-[#e4ded0] rounded-[18px] sm:rounded-[22px] p-4 sm:p-7 text-center shadow-[0_4px_18px_rgba(24,34,30,0.03)]"
               >
-                <span className="block font-heading text-4xl md:text-5xl font-medium text-[#124837] mb-2">
+                <span className="block font-heading text-2xl sm:text-4xl md:text-5xl font-medium text-[#124837] mb-1">
                   <AnimatedCounter target={stat.target} />
                 </span>
-                <span className="block text-base font-semibold text-[#18221e] mb-1">
+                <span className="block text-xs sm:text-base font-semibold text-[#18221e] leading-snug mb-0.5">
                   {stat.label}
                 </span>
-                <span className="block text-sm text-[#5b6963]">{stat.sub}</span>
+                <span className="hidden sm:block text-sm text-[#5b6963]">
+                  {stat.sub}
+                </span>
               </div>
             ))}
           </div>
 
           <div>
-            <div className="text-center mb-10">
-              <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-2">
+            <div className="text-center mb-7 sm:mb-10">
+              <span className="block text-xs font-semibold tracking-[0.18em] uppercase text-[#96763f] mb-1.5">
                 Retours d’expérience
               </span>
               <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#124837]">
@@ -476,20 +545,20 @@ export function HomePage() {
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
               {TESTIMONIALS.map((t) => (
                 <article
                   key={t.name}
-                  className="bg-white border border-[#e4ded0] rounded-[22px] p-7 flex flex-col justify-between shadow-[0_4px_20px_rgba(24,34,30,0.03)]"
+                  className="bg-white border border-[#e4ded0] rounded-[20px] sm:rounded-[22px] p-6 sm:p-7 flex flex-col justify-between shadow-[0_4px_18px_rgba(24,34,30,0.03)]"
                 >
-                  <p className="text-[15px] text-[#33403b] leading-relaxed mb-6">
+                  <p className="text-sm sm:text-[15px] text-[#33403b] leading-relaxed mb-5">
                     {t.text}
                   </p>
-                  <div className="border-t border-[#efeae0] pt-4">
+                  <div className="border-t border-[#efeae0] pt-3.5">
                     <span className="block text-[15px] font-semibold text-[#124837]">
                       {t.name}
                     </span>
-                    <span className="block text-sm text-[#5b6963]">
+                    <span className="block text-xs sm:text-sm text-[#5b6963]">
                       {t.role}
                     </span>
                   </div>
@@ -497,19 +566,6 @@ export function HomePage() {
               ))}
             </div>
           </div>
-        </div>
-      </section>
-
-      {/* 7. BARRE DE RÉSERVATION EN DIRECT */}
-      <section className="pt-8 pb-24">
-        <div className="max-w-[1200px] mx-auto px-5 md:px-8">
-          <BookingWidget
-            variant="green"
-            eyebrow="Agenda en ligne"
-            title="Réserver une séance individuelle"
-            subtitle="Choisissez un jour ouvert pour consulter les horaires disponibles."
-            ctaLabel="Continuer →"
-          />
         </div>
       </section>
     </div>

@@ -169,29 +169,29 @@ export function MethodePage() {
       <section className="py-16 md:py-22">
         <div className="max-w-[1200px] mx-auto px-5 md:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <article className="bg-white border border-[#e4ded0] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(24,34,30,0.04)]">
+            <article className="bg-[#f2f7f4] border-2 border-[#124837]/25 rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_8px_28px_rgba(18,72,55,0.06)]">
               <div>
                 <img
                   src="https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=900&q=85"
-                  alt="Univers Particuliers"
-                  className="w-full h-56 object-cover"
+                  alt="Services Particuliers"
+                  className="w-full h-52 object-cover"
                 />
-                <div className="p-8">
-                  <span className="block text-xs font-semibold tracking-[0.16em] uppercase text-[#96763f] mb-2">
-                    Univers Particuliers
+                <div className="p-6 sm:p-8">
+                  <span className="inline-block text-xs font-semibold tracking-[0.16em] uppercase text-white bg-[#124837] px-3 py-1 rounded-full mb-3">
+                    Services Particuliers
                   </span>
                   <h3 className="font-heading text-2xl font-medium text-[#124837] mb-4">
                     Souveraineté personnelle &amp; vitalité
                   </h3>
                   <ul className="flex flex-col gap-3 text-[15px] text-[#33403b] leading-relaxed mb-7">
                     <li className="flex items-start gap-3">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#96763f] shrink-0 mt-2.5" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#124837] shrink-0 mt-2.5" />
                       <span>
                         Apaiser la surcharge mentale par le breathwork et les pratiques neurocorporelles.
                       </span>
                     </li>
                     <li className="flex items-start gap-3">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#96763f] shrink-0 mt-2.5" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#124837] shrink-0 mt-2.5" />
                       <span>
                         Développer sa clarté, sa confiance et la qualité de ses relations.
                       </span>
@@ -201,22 +201,22 @@ export function MethodePage() {
                     to="/particuliers"
                     className="inline-flex items-center bg-[#124837] hover:bg-[#0b3326] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full transition-colors"
                   >
-                    Explorer l’univers Particuliers &rarr;
+                    Découvrir les Services Particuliers &rarr;
                   </Link>
                 </div>
               </div>
             </article>
 
-            <article className="bg-white border border-[#e4ded0] rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_6px_24px_rgba(70,50,86,0.04)]">
+            <article className="bg-[#f6f2fa] border-2 border-[#463256]/25 rounded-[24px] overflow-hidden flex flex-col justify-between shadow-[0_8px_28px_rgba(70,50,86,0.07)]">
               <div>
                 <img
                   src="https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=900&q=85"
-                  alt="Univers Entreprises"
-                  className="w-full h-56 object-cover"
+                  alt="Services Entreprises"
+                  className="w-full h-52 object-cover"
                 />
-                <div className="p-8">
-                  <span className="block text-xs font-semibold tracking-[0.16em] uppercase text-[#463256] mb-2">
-                    Dirigeants, Managers, RH &amp; Équipes
+                <div className="p-6 sm:p-8">
+                  <span className="inline-block text-xs font-semibold tracking-[0.16em] uppercase text-white bg-[#463256] px-3 py-1 rounded-full mb-3">
+                    Services Entreprises
                   </span>
                   <h3 className="font-heading text-2xl font-medium text-[#463256] mb-4">
                     Performance durable &amp; cohésion humaine
@@ -240,11 +240,11 @@ export function MethodePage() {
                       to="/entreprises"
                       className="inline-flex items-center bg-[#463256] hover:bg-[#332340] text-white font-semibold text-[15px] px-7 py-3.5 rounded-full transition-colors"
                     >
-                      Explorer l’univers Entreprises &rarr;
+                      Découvrir les Services Entreprises &rarr;
                     </Link>
                     <Link
                       to="/demande-devis"
-                      className="inline-flex items-center bg-[#f8f6fb] hover:bg-[#efe9f5] text-[#463256] font-semibold text-sm px-5 py-3.5 rounded-full border border-[#e2d9ea]"
+                      className="inline-flex items-center bg-white hover:bg-[#efe9f5] text-[#463256] font-semibold text-sm px-5 py-3.5 rounded-full border border-[#463256]/30"
                     >
                       Demander un devis
                     </Link>

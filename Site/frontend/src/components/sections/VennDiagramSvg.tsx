@@ -1,11 +1,17 @@
-export function VennDiagramSvg() {
+interface VennDiagramSvgProps {
+  className?: string;
+}
+
+export function VennDiagramSvg({ className }: VennDiagramSvgProps) {
   return (
     <div className="flex justify-center items-center w-full mx-auto">
       <svg
-        className="block w-full max-w-[330px] h-auto mx-auto"
+        className={`block w-full h-auto mx-auto ${
+          className || "max-w-[265px] sm:max-w-[320px]"
+        }`}
         viewBox="0 0 360 325"
         xmlns="http://www.w3.org/2000/svg"
-        aria-label="Schéma des 3 piliers : Cerveau, Corps et Interactions avec l'Homme de Vitruve"
+        aria-label="Schéma des 3 piliers : Cerveau (Neurosciences, Neuroplasticité), Corps et Interactions avec l'Homme de Vitruve"
       >
         <defs>
           <clipPath id="vitruve-clip">
@@ -38,11 +44,14 @@ export function VennDiagramSvg() {
         />
 
         {/* Libellés des 3 cercles */}
-        <text x="180" y="62" textAnchor="middle" fontFamily="'DM Sans', sans-serif" fontSize="14" fontWeight="700" fill="#311f3f">
+        <text x="180" y="54" textAnchor="middle" fontFamily="'DM Sans', sans-serif" fontSize="14" fontWeight="700" fill="#311f3f">
           Cerveau
         </text>
-        <text x="180" y="79" textAnchor="middle" fontFamily="'DM Sans', sans-serif" fontSize="11.5" fontWeight="600" fill="#1b2622">
+        <text x="180" y="71" textAnchor="middle" fontFamily="'DM Sans', sans-serif" fontSize="11.5" fontWeight="600" fill="#1b2622">
           Neurosciences
+        </text>
+        <text x="180" y="86" textAnchor="middle" fontFamily="'DM Sans', sans-serif" fontSize="11.5" fontWeight="600" fill="#1b2622">
+          Neuroplasticité
         </text>
 
         <text x="92" y="228" textAnchor="middle" fontFamily="'DM Sans', sans-serif" fontSize="14" fontWeight="700" fill="#093124">

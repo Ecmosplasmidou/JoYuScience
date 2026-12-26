@@ -253,9 +253,9 @@ export function Header() {
                   <NavLink
                     to="/particuliers"
                     onClick={() => setMobileOpen(false)}
-                    className="block px-4 py-3 rounded-xl font-medium text-base text-[#124837] hover:bg-[#f5f1e8]"
+                    className="block px-4 py-3 rounded-xl font-semibold text-base text-[#124837] bg-[#f2f7f4] hover:bg-[#e6f1eb]"
                   >
-                    Particuliers
+                    Services Particuliers
                   </NavLink>
                 </li>
                 {!isParticulierOnly && (
@@ -263,9 +263,9 @@ export function Header() {
                     <NavLink
                       to="/entreprises"
                       onClick={() => setMobileOpen(false)}
-                      className="block px-4 py-3 rounded-xl font-medium text-base text-[#463256] hover:bg-[#f6f2f9]"
+                      className="block px-4 py-3 rounded-xl font-semibold text-base text-[#463256] bg-[#f6f2fa] hover:bg-[#ece4f4]"
                     >
-                      Entreprises
+                      Services Entreprises
                     </NavLink>
                   </li>
                 )}

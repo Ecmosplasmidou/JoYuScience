@@ -32,12 +32,12 @@ export function Footer() {
               </li>
               <li>
                 <Link to="/particuliers" className="hover:text-[#ead9b5] transition-colors">
-                  Accompagnements Particuliers
+                  Services Particuliers
                 </Link>
               </li>
               <li>
                 <Link to="/entreprises" className="hover:text-[#ead9b5] transition-colors">
-                  Solutions Entreprises
+                  Services Entreprises
                 </Link>
               </li>
               <li>
