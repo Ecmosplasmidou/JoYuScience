@@ -4,7 +4,7 @@ import { getAdminDb } from "../../../../lib/firebaseAdmin";
 import { buildSubject, type EmailType } from "../../../../lib/emailSubject";
 
 const FROM_EMAIL =
-  process.env.RESEND_FROM_EMAIL || "JoYu Science <onboarding@resend.dev>";
+  process.env.RESEND_FROM_EMAIL || "JoYu Science <contact@joyuscience.com>";
 
 interface BookingPerson {
   email?: string;
